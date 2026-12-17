@@ -10,6 +10,16 @@ A política obrigatória está no [AGENTS.md](../../AGENTS.md).
 
 ## Incrementos recentes
 
+`20261217000100_align_invitation_mail_schema` alinha a fila de convites ao
+modelo Prisma. O padrão `CURRENT_TIMESTAMP` de `next_attempt_at` vale para
+novas inserções que omitem a coluna. Datas agendadas e valores nulos existentes
+são preservados. A troca da restrição de unicidade de `provider_id` pelo índice
+único de mesmo nome ocorre na mesma transação, com bloqueio exclusivo da
+tabela durante a reconstrução. Aplicar em horário de baixo uso. Em caso de
+falha, a transação reverte ambas as mudanças. A API anterior é compatível.
+Verificar a atualização com dados e a detecção de alterações no padrão e no
+índice em `invitations.integration.spec.ts` e `schema-verification.integration.spec.ts`.
+
 `20261019000100_publisher_profile_face_photo` acrescenta foto de rosto
 opcional ao perfil local. A coluna começa vazia, não copia dados pessoais e o
 CHECK limita a data URL ao mesmo tamanho da foto de ponto (20 MiB codificados).
