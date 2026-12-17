@@ -20,6 +20,8 @@ describe('IDN-A06 / IDN-B06 schema verification', () => {
           const mutations = [
             'ALTER TABLE identity_account ADD COLUMN unexpected_contact text',
             'ALTER TABLE access_invitation ADD COLUMN unexpected_delivery text',
+            'ALTER TABLE access_invitation_mail ALTER COLUMN next_attempt_at DROP DEFAULT',
+            'DROP INDEX access_invitation_mail_provider_id_key',
             'ALTER TABLE congregation ALTER COLUMN name TYPE varchar(200)',
             'ALTER TABLE identity_account ALTER COLUMN is_master SET DEFAULT true',
             'ALTER TABLE membership DROP CONSTRAINT membership_status_revoked_at_check',
