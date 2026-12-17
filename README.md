@@ -17,6 +17,8 @@ fictícios. A validação para uso real segue os critérios da versão 1.0.
 
 ## Documentação
 
+- [Privacidade, proteção de menores e permissões da versão 1.0](docs/requisitos/PRV-001.md).
+
 - [Melhorias das telas, aprovação por código e fotos dos pontos](docs/requisitos/UI-004.md).
 
 - [Regras de colaboração e desenvolvimento](AGENTS.md).
