@@ -6,25 +6,14 @@ de cada congregação.
 
 ## Estado do projeto
 
-A base técnica TEC-001 foi incorporada à `main` no PR #5. Ela contém uma página
-de estado, API mínima, ferramentas de teste, estrutura Prisma e workflow de CI.
-IDN-001A/B acrescentaram duas migrations de identidade, congregações, vínculos,
-convites de acesso e auditoria, com testes em PostgreSQL 18.6. A IDN-001C integra
-sessão OIDC/Auth0, autorização, convites e captura controlada de e-mail. Esse
-trabalho foi revisado nos PRs #7 e #8 e integra o PR #6. A UI-001 oferece um
-protótipo navegável com dados fictícios para revisar telas e jornadas. A UI-002,
-incorporada pelo PR #14, acrescenta temas claro, escuro e do sistema e quatro
-paletas persistidas localmente. Identidade e acesso têm implementação funcional;
-o tenant Auth0
-real e um transporte externo de e-mail ainda não foram validados. Cadastros de
-recursos, programação e reservas permanecem demonstrativos e não gravam no
-servidor.
-A prévia pública do protótipo está disponível em
-[congregacaoprega-preview.onrender.com](https://congregacaoprega-preview.onrender.com/),
-no commit estático da UI-001 `7873e0d`, com dados exclusivamente fictícios e sem
-conexão com API ou banco. A `main` atual depende de API, PostgreSQL e Auth0 e não
-deve substituir essa prévia como Static Site. A próxima publicação funcional
-está especificada, mas não configurada.
+A [especificação da versão 1.0 e as pendências por prioridade](docs/requisitos/V1-000.md)
+orientam o piloto de 5 a 10 usuários em uma congregação, com serviços gratuitos.
+
+A aplicação integra Auth0, API e PostgreSQL. Equipamentos, pontos, horários,
+reservas, convites e versões do relatório mensal já têm persistência.
+Há [evidências de homologação de reservas e programação](docs/testes/res-001-programacao-staging.md).
+A [prévia estática](https://congregacaoprega-preview.onrender.com/) usa dados
+fictícios. A validação para uso real segue os critérios da versão 1.0.
 
 ## Documentação
 
@@ -58,12 +47,9 @@ está especificada, mas não configurada.
 
 ## Como o desenvolvimento será feito
 
-Preferências confirmadas: avaliar hospedagem gerenciada, login por e-mail e
-senha com ativação/recuperação por e-mail e conexão obrigatória na primeira
-versão. O piloto terá uma congregação e até 100 publicadores em serviços
-gratuitos. Auth0 Free foi escolhido para a autenticação do piloto; hospedagem
-e provedor externo de e-mail ainda requerem configuração e validação. A base
-de desenvolvimento já está configurada.
+A primeira versão exige conexão e usa Auth0 para autenticação. A ampliação
+para até 100 publicadores depende dos resultados do piloto e da validação
+das cotas de hospedagem, armazenamento e e-mail.
 
 1. Definimos o escopo e os critérios de aceitação de cada etapa.
 2. Documentamos o comportamento e criamos ou ajustamos um teste representativo,
