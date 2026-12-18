@@ -1,3 +1,4 @@
+import { PrivacyPanel } from './PrivacyPanel.js';
 import { RegistrationPanel, ApproveCodePanel } from './RegistrationPanel.js';
 import { type FormEvent, useEffect, useState, useRef } from 'react';
 import { App } from './App.js';
@@ -49,6 +50,7 @@ export function AccessApp({
 }: {
   invitationToken?: string;
 }) {
+  const [dependents, setDependents] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState('');
   const [active, setActive] = useState('');
@@ -166,6 +168,14 @@ export function AccessApp({
       <main className="access-page">
         <section className="panel access-card">
           <h1>Conta sem congregação</h1>
+          <button
+            className="button outline"
+            aria-expanded={dependents}
+            onClick={() => setDependents(!dependents)}
+          >
+            Dependentes
+          </button>
+          {dependents && <PrivacyPanel csrfToken={session.csrfToken ?? ''} />}
           <RegistrationPanel
             csrfToken={session.csrfToken ?? ''}
             email={session.email ?? ''}

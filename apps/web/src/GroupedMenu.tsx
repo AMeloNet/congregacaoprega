@@ -14,6 +14,8 @@ export type MenuScreen =
   | 'pontos'
   | 'horarios'
   | 'alertas'
+  | 'dependentes'
+  | 'protecao'
   | 'conta'
   | 'administradores';
 type MenuEntry = { screen: MenuScreen; label: string; icon: string };
@@ -68,6 +70,8 @@ export const screenLabels: Record<MenuScreen, string> = {
   horarios: 'Horários',
   alertas: 'Alertas administrativos',
   conta: 'Minha conta',
+  dependentes: 'Dependentes',
+  protecao: 'Proteção de menores',
   administradores: 'Administradores',
 };
 export function canOpenScreen(
@@ -77,7 +81,8 @@ export function canOpenScreen(
   isMaster: boolean,
 ) {
   if (screen === 'administradores') return isMaster;
-  if (screen === 'inicio' || screen === 'conta') return true;
+  if (screen === 'inicio' || screen === 'conta' || screen === 'dependentes')
+    return true;
   if (
     [
       'administracao',
@@ -88,6 +93,7 @@ export function canOpenScreen(
       'pontos',
       'horarios',
       'alertas',
+      'protecao',
     ].includes(screen)
   )
     return hasMembership && canManage;
@@ -126,6 +132,7 @@ function navigationGroups(
       label: 'Administração',
       entries: [
         { screen: 'administracao', label: 'Gestão mensal', icon: '▦' },
+        { screen: 'protecao', label: 'Proteção de menores', icon: '◇' },
         { screen: 'alertas', label: 'Alertas administrativos', icon: '!' },
       ],
     },
@@ -141,7 +148,10 @@ function navigationGroups(
     },
     {
       label: 'Minha conta',
-      entries: [{ screen: 'conta', label: 'Meu perfil', icon: '○' }],
+      entries: [
+        { screen: 'conta', label: 'Meu perfil', icon: '○' },
+        { screen: 'dependentes', label: 'Dependentes', icon: '♧' },
+      ],
     },
   ];
   return entries

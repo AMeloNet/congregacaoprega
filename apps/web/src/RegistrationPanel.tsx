@@ -166,7 +166,7 @@ export function ApproveCodePanel({
       const result = await response.json();
       if (!response.ok)
         throw new Error(result.message ?? 'Não foi possível liberar o acesso.');
-      setMessage(`Acesso liberado para ${result.displayName}.`);
+      setMessage(`Vínculo aprovado para ${result.displayName}.`);
       setCode('');
       onApproved();
     } catch (failure) {

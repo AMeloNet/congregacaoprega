@@ -66,6 +66,22 @@ it('enforces local age verification, supervised access, reservation grants and r
       const { linkId } = await (
         await post('link', 0, { personId, guardianId: id(5) })
       ).json();
+      const dashboard = async (user: number) =>
+        (
+          await fetch(new URL('/api/privacy/dependents', f.base), {
+            headers: f.users[user]!.headers,
+          })
+        ).json();
+      expect((await read('privacy/people', 5)).status).toBe(403);
+      expect(
+        (await (await read('privacy/people', 0)).json()).people,
+      ).toContainEqual(
+        expect.objectContaining({ name: 'Dependente', age_band: 'UNDER_12' }),
+      );
+      expect((await dashboard(1)).links).toEqual([]);
+      expect((await dashboard(5)).links).toMatchObject([
+        { id: linkId, name: null, age_band: null, schedule: [], grants: [] },
+      ]);
       const verification = { linkId, method, guardianAgeBand: 'ADULT' };
       expect((await post('verify', 0, verification)).status).toBe(403);
       expect((await post('confirm', 1, { linkId })).status).toBe(404);
@@ -113,6 +129,11 @@ it('enforces local age verification, supervised access, reservation grants and r
         companionId: id(1),
       };
       expect((await post('grant', 1, grant)).status).toBe(404);
+      const options = { linkId, reservationId: reservation.id };
+      expect((await post('options', 1, options)).status).toBe(404);
+      const choices = await (await post('options', 5, options)).json();
+      expect(choices).toMatchObject([{ name: 'Adulto T.', id: id(1) }]);
+      expect(choices[0]).not.toHaveProperty('email');
       const approved = await post('grant', 5, grant);
       expect(approved.status).toBe(201);
       const { grantId } = await approved.json();
@@ -137,6 +158,13 @@ it('enforces local age verification, supervised access, reservation grants and r
         position: 2,
         name: 'Vaga ocupada',
       });
+      expect((await dashboard(5)).links).toMatchObject([
+        {
+          name: 'Nome Protegido',
+          schedule: [{ confirmed: true, id: reservation.id }],
+          grants: [{ grantId, companion: 'Adulto T.', withdrawn: false }],
+        },
+      ]);
       const preview = await (
         await read('schedule/' + f.month + '/report-preview', 0)
       ).json();
@@ -150,6 +178,7 @@ it('enforces local age verification, supervised access, reservation grants and r
       expect((await (await read(path, 1)).json()).participants).toHaveLength(1);
       expect((await post('revoke', 0, { linkId })).status).toBe(201);
       expect((await read('schedule', 2)).status).toBe(403);
+      expect((await dashboard(5)).links).toEqual([]);
       const renewed = await (
         await post('link', 0, { personId, guardianId: id(5) })
       ).json();
