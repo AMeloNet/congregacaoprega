@@ -64,7 +64,7 @@ it('shows a stable registration code without congregation access and approves it
     await user.click(screen.getByRole('button', { name: 'Liberar acesso' }));
     await waitFor(() => expect(onApproved).toHaveBeenCalledOnce());
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Acesso liberado para Example.',
+      'Vínculo aprovado para Example.',
     );
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/congregations/test/approve-code',

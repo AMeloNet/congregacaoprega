@@ -216,6 +216,25 @@ export class IdentityController {
     return { accountId: account.accountId };
   }
 
+  @Get('privacy/dependents')
+  @Header('Cache-Control', 'private, no-store')
+  async dependents(@Req() request: HttpRequest) {
+    const { account } = await this.requireIdentity(request, undefined, false);
+    if (!account.emailVerified) throw new ForbiddenException();
+    return new PrivacyService(this.runtime.pool).dependents(account.accountId);
+  }
+
+  @Get('congregations/:id/privacy/people')
+  @Header('Cache-Control', 'private, no-store')
+  async people(@Req() request: HttpRequest, @Param('id') id: string) {
+    const { account } = await this.requireIdentity(request, undefined, false);
+    return new PrivacyService(this.runtime.pool).execute(
+      account.accountId,
+      id,
+      'people',
+    );
+  }
+
   @Get('congregations/:id/privacy/links')
   @Header('Cache-Control', 'private, no-store')
   async links(@Req() request: HttpRequest, @Param('id') id: string) {
@@ -228,6 +247,7 @@ export class IdentityController {
   }
 
   @Post('congregations/:id/privacy/:action')
+  @Header('Cache-Control', 'private, no-store')
   async privacy(
     @Req() request: HttpRequest,
     @Headers('x-csrf-token') csrf: string | undefined,
@@ -236,7 +256,8 @@ export class IdentityController {
     @Body() body: unknown,
   ) {
     const { account } = await this.requireIdentity(request, csrf);
-    if (action === 'links') throw new BadRequestException();
+    if (action === 'links' || action === 'people')
+      throw new BadRequestException();
     return new PrivacyService(this.runtime.pool).execute(
       account.accountId,
       id,

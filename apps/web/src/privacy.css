@@ -1,0 +1,46 @@
+.privacy-panel {
+  max-width: 52rem;
+  margin: 1rem auto;
+  overflow-wrap: anywhere;
+}
+.privacy-panel :is(fieldset, article, form, label) {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.privacy-panel fieldset {
+  padding: 0;
+  border: 0;
+  margin: 1rem 0;
+}
+.privacy-panel :is(article, form) {
+  border: 1px solid var(--border, #8895a780);
+  padding: 1rem;
+  border-radius: 0.75rem;
+}
+.privacy-panel :is(h3, h4, p) {
+  margin: 0.25rem 0;
+}
+.privacy-panel label {
+  gap: 0.35rem;
+}
+.privacy-panel label:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+}
+.privacy-panel :is(input:not([type='checkbox']), select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0.5rem;
+  border-radius: 0.4rem;
+  font: inherit;
+}
+.privacy-panel button {
+  justify-self: start;
+  white-space: normal;
+  min-height: 44px;
+  max-width: 100%;
+}

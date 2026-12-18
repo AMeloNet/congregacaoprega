@@ -1,4 +1,5 @@
 import { ResourcesHub } from './ResourcesHub.js';
+import { PrivacyPanel } from './PrivacyPanel.js';
 import { MenuIcon } from './GroupedMenu.js';
 import { PointsPanel } from './PointsPanel.js';
 import { MonthlySchedulePanel } from './MonthlySchedulePanel.js';
@@ -536,6 +537,21 @@ export function App({
               Esta opção não está disponível para seu perfil nesta congregação.
             </p>
           )}
+          {equipmentContext &&
+            (screen === 'dependentes' ||
+              (screen === 'protecao' &&
+                equipmentContext.canManage &&
+                equipmentContext.congregationId)) && (
+              <PrivacyPanel
+                key={screen + equipmentContext.congregationId}
+                csrfToken={equipmentContext.csrfToken}
+                group={
+                  screen === 'protecao'
+                    ? equipmentContext.congregationId
+                    : undefined
+                }
+              />
+            )}
           {equipmentContext && screen === 'conta' && (
             <>
               {!!equipmentContext.congregationId && (
