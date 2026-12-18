@@ -55,6 +55,7 @@ describe('monthly schedule HTTP API and PostgreSQL', () => {
         "INSERT INTO equipment (id,congregation_id,name,type) VALUES ($1,$2,'Cart','CART')",
         [randomUUID(), a],
       );
+      await pool.query('UPDATE identity_account SET legacy_access = true');
       const service = new MonthlyScheduleService(
         pool,
         () => new Date('2027-01-01T01:00:00Z'),

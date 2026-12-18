@@ -1,3 +1,4 @@
+import { privacyAccess } from './privacy-access.js';
 import { validatePointPhoto } from './point-photo.js';
 import { randomUUID } from 'node:crypto';
 import {
@@ -33,6 +34,7 @@ export class PointsService {
         [accountId, congregationId, action === 'photo'],
       );
       if (!access.rowCount) throw new ForbiddenException('Acesso negado.');
+      await privacyAccess(client, accountId, congregationId);
       if (action !== 'list' && action !== 'photo')
         await client.query(
           'SELECT id FROM congregation WHERE id=$1 FOR UPDATE',

@@ -1,3 +1,4 @@
+import { privacyAccess, requireAdult, hasCoverage } from './privacy-access.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -88,7 +89,10 @@ export async function reservationAccess(
     )
   ).rows[0];
   if (!member) throw new ForbiddenException('Acesso negado.');
-  return member;
+  const access = await privacyAccess(client, accountId, congregationId);
+  if (!access.adult && member.role === 'LOCAL_ADMIN')
+    throw new ForbiddenException();
+  return { ...member, ...access };
 }
 
 export async function lockReservationOwner(client: PoolClient, owner: string) {
@@ -204,6 +208,12 @@ export async function confirmParticipant(
     end,
     timezone,
   );
+  const participant = await privacyAccess(client, accountId, congregationId);
+  if (
+    !participant.adult &&
+    !(await hasCoverage(client, accountId, reservationId))
+  )
+    throw new ForbiddenException('Acompanhamento e autorização necessários.');
   await client.query(
     'INSERT INTO reservation_participation (reservation_id,account_id,position,joined_at,starts_at) VALUES ($1,$2,$3,$4,$5)',
     [reservationId, accountId, position, now, effectiveStart],
@@ -300,6 +310,7 @@ export async function createReservation(
     times.end,
     timezone,
   );
+  await requireAdult(client, owner, congregationId);
   const created = (
     await client.query(
       'INSERT INTO reservation (id,congregation_id,point_id,responsible_account_id,request_key,local_date,start_hour,duration,equipment_type,third_position_open,starts_at,ends_at,created_by_account_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *',

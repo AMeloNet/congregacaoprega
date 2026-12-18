@@ -45,6 +45,7 @@ describe('access invitation Resend delivery', () => {
         [randomUUID(), local.accountId, congregationId],
       );
 
+      await pool.query('UPDATE identity_account SET legacy_access = true');
       const first = await service.inviteMember(local, {
         congregationId,
         email: publisher.email,

@@ -46,6 +46,7 @@ describe('weekly preaching hours HTTP API and PostgreSQL', () => {
         "INSERT INTO weekly_hours_day (congregation_id,day,mode,intervals) VALUES ($1,6,'closed','[]')",
         [a],
       );
+      await pool.query('UPDATE identity_account SET legacy_access = true');
       const moduleRef = await Test.createTestingModule({
         controllers: [IdentityController],
         providers: [

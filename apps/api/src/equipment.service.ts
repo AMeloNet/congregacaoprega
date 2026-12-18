@@ -1,3 +1,4 @@
+import { requireAdult } from './privacy-access.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -32,6 +33,7 @@ export class EquipmentService {
         [accountId, congregationId],
       );
       if (!access.rowCount) throw new ForbiddenException('Acesso negado.');
+      await requireAdult(client, accountId, congregationId);
       if (action !== 'list')
         await client.query(
           'SELECT id FROM congregation WHERE id=$1 FOR UPDATE',

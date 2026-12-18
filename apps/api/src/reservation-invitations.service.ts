@@ -66,6 +66,11 @@ export class ReservationInvitationsService {
           'Publicador elegível não encontrado nesta congregação.',
         );
       const recipient = target[0].id;
+      const recipientAccess = await reservationAccess(
+        client,
+        recipient,
+        congregationId,
+      );
       await lockReservationOwner(client, recipient);
       const c = (
         await client.query(
@@ -144,7 +149,17 @@ export class ReservationInvitationsService {
       await notice(
         client,
         congregationId,
-        [recipient],
+        [
+          recipient,
+          ...(recipientAccess.adult
+            ? []
+            : (
+                await client.query(
+                  `SELECT l.guardian_id FROM guardian_link l JOIN privacy_person p ON p.id=l.person_id WHERE p.account_id=$1 AND l.congregation_id=$2 AND l.verified_at IS NOT NULL AND l.revoked_at IS NULL`,
+                  [recipient, congregationId],
+                )
+              ).rows.map((row) => row.guardian_id)),
+        ],
         `invitation:${id}`,
         'Você recebeu um convite para uma designação. Consulte Convites e avisos.',
         now,

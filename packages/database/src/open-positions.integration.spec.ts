@@ -66,6 +66,7 @@ describe('open positions HTTP and PostgreSQL', () => {
       );
       const month = followingMonth(localMonth(new Date(), 'America/Sao_Paulo')),
         date = `${month}-10`;
+      await pool.query('UPDATE identity_account SET legacy_access = true');
       const moduleRef = await Test.createTestingModule({
         controllers: [IdentityController],
         providers: [

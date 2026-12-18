@@ -1,3 +1,4 @@
+import { suspendUncovered } from './privacy-access.js';
 import {
   BadRequestException,
   ForbiddenException,
@@ -130,6 +131,7 @@ export class ReservationChangesService {
           now,
           reservationId,
         );
+        await suspendUncovered(client, congregationId, reservationId);
         result = { reservationId, left: true, leftAt: now.toISOString() };
       } else {
         if (

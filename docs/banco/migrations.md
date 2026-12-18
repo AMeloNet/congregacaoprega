@@ -10,6 +10,17 @@ A política obrigatória está no [AGENTS.md](../../AGENTS.md).
 
 ## Incrementos recentes
 
+`20261217000200_privacy_access` cria `privacy_person`, `guardian_link` e
+`participation_grant` com chaves estrangeiras, verificações de faixa e índices
+parciais para vínculos e autorizações vigentes. Marca somente contas já existentes
+como legadas, permite telefone vazio no cadastro e inicia o compartilhamento
+desligado. Aplicar antes da API em horário de baixo uso pelo bloqueio durante a
+atualização das contas. Validar o catálogo e o [fluxo PRV-001](../requisitos/PRV-001.md).
+Ao classificar adolescente, a API limpa telefone, foto e valores de telefone
+do histórico de perfil em todas as congregações e reavalia reservas afetadas.
+Após ativar as proteções, uma versão anterior da API ignora as restrições.
+Em falha, restringir o acesso e corrigir com nova versão antes de reabrir.
+
 `20261217000100_align_invitation_mail_schema` alinha a fila de convites ao
 modelo Prisma. O padrão `CURRENT_TIMESTAMP` de `next_attempt_at` vale para
 novas inserções que omitem a coluna. Datas agendadas e valores nulos existentes

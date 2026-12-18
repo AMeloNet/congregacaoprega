@@ -10,6 +10,7 @@ export function RegistrationPanel({
 }) {
   const [name, setName] = useState(''),
     [phone, setPhone] = useState(''),
+    [canProvidePhone, setCanProvidePhone] = useState(false),
     [code, setCode] = useState(''),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -24,6 +25,7 @@ export function RegistrationPanel({
         if (!controller.signal.aborted && data) {
           setName(data.displayName);
           setPhone(data.phone);
+          setCanProvidePhone(data.canProvidePhone === true);
           setCode(data.code);
         }
       })
@@ -46,7 +48,10 @@ export function RegistrationPanel({
           'content-type': 'application/json',
           'x-csrf-token': csrfToken,
         },
-        body: JSON.stringify({ displayName: name, phone }),
+        body: JSON.stringify({
+          displayName: name,
+          ...(canProvidePhone ? { phone } : {}),
+        }),
       });
       const result = await response.json();
       if (!response.ok)
@@ -54,6 +59,7 @@ export function RegistrationPanel({
           result.message ?? 'Não foi possível salvar seu cadastro.',
         );
       setCode(result.code);
+      setCanProvidePhone(result.canProvidePhone === true);
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -98,16 +104,21 @@ export function RegistrationPanel({
                   value={name}
                   onChange={(event) => setName(event.target.value)}
                 />
-                <label htmlFor="registration-phone">Telefone</label>
-                <input
-                  id="registration-phone"
-                  type="tel"
-                  required
-                  minLength={8}
-                  maxLength={30}
-                  value={phone}
-                  onChange={(event) => setPhone(event.target.value)}
-                />
+                {canProvidePhone && (
+                  <>
+                    <label htmlFor="registration-phone">
+                      Telefone (opcional)
+                    </label>
+                    <input
+                      id="registration-phone"
+                      type="tel"
+                      minLength={8}
+                      maxLength={30}
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                    />
+                  </>
+                )}
                 <button className="button">
                   {busy
                     ? 'Salvando…'

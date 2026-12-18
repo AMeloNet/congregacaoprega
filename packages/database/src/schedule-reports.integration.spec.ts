@@ -51,7 +51,7 @@ describe('monthly report emission', () => {
         ).json();
         expect(preview.draft).toBe(true);
         expect(preview.snapshot.entries[0].participants).toContainEqual({
-          name: 'Publicador Teste 3',
+          name: 'Publicador 3.',
           status: 'pending',
           responsible: false,
         });
@@ -161,9 +161,9 @@ describe('monthly report emission', () => {
           version2.snapshot.entries[0].participants.map(
             (p: { name: string }) => p.name,
           ),
-        ).not.toContain('Publicador Teste 2');
+        ).not.toContain('Publicador 2.');
         expect(version2.snapshot.entries[0].participants[0].name).toBe(
-          'Nome revisado',
+          'Nome r.',
         );
         expect(
           (

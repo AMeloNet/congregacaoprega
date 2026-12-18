@@ -1,3 +1,4 @@
+import { privacyAccess, legacyAccessEnabled } from './privacy-access.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -55,6 +56,9 @@ export class MonthlyScheduleService {
         (action !== 'get' && membership.role !== 'LOCAL_ADMIN')
       )
         throw new ForbiddenException('Acesso negado.');
+      const access = await privacyAccess(client, accountId, congregationId);
+      if (!access.adult && membership.role === 'LOCAL_ADMIN')
+        throw new ForbiddenException();
       const congregation = (
         await client.query(
           'SELECT timezone FROM congregation WHERE id=$1 FOR UPDATE',
@@ -123,8 +127,14 @@ export class MonthlyScheduleService {
       ).rows;
       const managedInvitations = (
         await client.query(
-          `SELECT i.id,i.reservation_id AS "reservationId",a.email AS "recipientEmail",i.expires_at AS "expiresAt",CASE WHEN i.state='pending' AND i.expires_at<=$4 THEN 'expired' ELSE i.state END AS state FROM reservation_invitation i JOIN reservation r ON r.id=i.reservation_id JOIN identity_account a ON a.id=i.recipient_account_id WHERE r.congregation_id=$1 AND (r.responsible_account_id=$2 OR $3::boolean) ORDER BY i.created_at DESC,i.id`,
-          [congregationId, accountId, membership.role === 'LOCAL_ADMIN', now],
+          `SELECT i.id,i.reservation_id AS "reservationId",CASE WHEN coalesce(pp.age_band='ADULT',a.legacy_access AND $5) THEN a.email ELSE '' END AS "recipientEmail",i.expires_at AS "expiresAt",CASE WHEN i.state='pending' AND i.expires_at<=$4 THEN 'expired' ELSE i.state END AS state FROM reservation_invitation i JOIN reservation r ON r.id=i.reservation_id JOIN identity_account a ON a.id=i.recipient_account_id LEFT JOIN privacy_person pp ON pp.account_id=a.id WHERE r.congregation_id=$1 AND (r.responsible_account_id=$2 OR $3::boolean) ORDER BY i.created_at DESC,i.id`,
+          [
+            congregationId,
+            accountId,
+            membership.role === 'LOCAL_ADMIN',
+            now,
+            legacyAccessEnabled(),
+          ],
         )
       ).rows;
       const recurrences = (

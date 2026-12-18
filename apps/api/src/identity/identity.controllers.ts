@@ -1,3 +1,4 @@
+import { PrivacyService } from '../privacy.service.js';
 import { ReservationEditService } from '../reservation-edit.service.js';
 import { PublisherRegistrationService } from '../publisher-registration.service.js';
 import { EquipmentService } from '../equipment.service.js';
@@ -22,6 +23,7 @@ import {
   Get,
   GoneException,
   Headers,
+  Header,
   Logger,
   NotFoundException,
   Param,
@@ -66,6 +68,7 @@ function readCookie(request: HttpRequest, name: string): string | undefined {
 }
 
 function fail(error: unknown): never {
+  if (error instanceof ForbiddenException) throw error;
   const message =
     error instanceof Error
       ? error.message
@@ -205,6 +208,43 @@ export class IdentityController {
       body,
     );
   }
+  @Get('privacy/account')
+  @Header('Cache-Control', 'private, no-store')
+  async privacyAccount(@Req() request: HttpRequest) {
+    const { account } = await this.requireIdentity(request, undefined, false);
+    if (!account.emailVerified) throw new ForbiddenException();
+    return { accountId: account.accountId };
+  }
+
+  @Get('congregations/:id/privacy/links')
+  @Header('Cache-Control', 'private, no-store')
+  async links(@Req() request: HttpRequest, @Param('id') id: string) {
+    const { account } = await this.requireIdentity(request, undefined, false);
+    return new PrivacyService(this.runtime.pool).execute(
+      account.accountId,
+      id,
+      'links',
+    );
+  }
+
+  @Post('congregations/:id/privacy/:action')
+  async privacy(
+    @Req() request: HttpRequest,
+    @Headers('x-csrf-token') csrf: string | undefined,
+    @Param('id') id: string,
+    @Param('action') action: string,
+    @Body() body: unknown,
+  ) {
+    const { account } = await this.requireIdentity(request, csrf);
+    if (action === 'links') throw new BadRequestException();
+    return new PrivacyService(this.runtime.pool).execute(
+      account.accountId,
+      id,
+      action,
+      body,
+    );
+  }
+
   @Get('registration')
   async registration(@Req() request: HttpRequest) {
     const { account } = await this.requireIdentity(request, undefined, false);
@@ -650,7 +690,25 @@ export class IdentityController {
     );
   }
 
+  @Get('congregations/:id/reservations/:reservationId/contacts/:position')
+  @Header('Cache-Control', 'private, no-store')
+  async reservationContact(
+    @Req() request: HttpRequest,
+    @Param('id') id: string,
+    @Param('reservationId') reservation: string,
+    @Param('position') position: string,
+  ) {
+    const { account } = await this.requireIdentity(request, undefined, false);
+    return new PublisherProfilesService(this.runtime.pool).contact(
+      account.accountId,
+      id,
+      reservation,
+      position,
+    );
+  }
+
   @Get('congregations/:id/publisher-profile')
+  @Header('Cache-Control', 'private, no-store')
   async publisherProfile(@Req() request: HttpRequest, @Param('id') id: string) {
     const { account } = await this.requireIdentity(request, undefined, false);
     return new PublisherProfilesService(this.runtime.pool).execute(
