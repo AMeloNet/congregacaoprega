@@ -1,3 +1,4 @@
+import { shortName, legacyAccessEnabled } from './privacy-access.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -46,7 +47,21 @@ export class ScheduleReportsService {
       id: row.id,
       version: row.version,
       createdAt: row.created_at,
-      snapshot: row.snapshot,
+      snapshot:
+        row.snapshot.schemaVersion === 1
+          ? {
+              ...row.snapshot,
+              entries: row.snapshot.entries.map(
+                (entry: { participants: { name: string }[] }) => ({
+                  ...entry,
+                  participants: entry.participants.map((p) => ({
+                    ...p,
+                    name: 'Vaga ocupada',
+                  })),
+                }),
+              ),
+            }
+          : row.snapshot,
     };
   }
   private async build(
@@ -64,12 +79,12 @@ export class ScheduleReportsService {
     ).rows;
     const roster = (
       await client.query(
-        `SELECT roster.*,p.display_name FROM (
+        `SELECT roster.*,p.display_name,coalesce(pp.age_band='ADULT',a.legacy_access AND $4) AS adult FROM (
     SELECT r.id AS reservation_id,r.responsible_account_id AS account_id,1 AS position,'confirmed' AS status FROM reservation r WHERE r.congregation_id=$1 AND substring(r.local_date,1,7)=$2 AND r.cancelled_at IS NULL
     UNION ALL SELECT r.id,a.account_id,a.position,'confirmed' FROM reservation_participation a JOIN reservation r ON r.id=a.reservation_id WHERE r.congregation_id=$1 AND substring(r.local_date,1,7)=$2 AND r.cancelled_at IS NULL
     UNION ALL SELECT r.id,i.recipient_account_id,i.position,'pending' FROM reservation_invitation i JOIN reservation r ON r.id=i.reservation_id WHERE r.congregation_id=$1 AND substring(r.local_date,1,7)=$2 AND r.cancelled_at IS NULL AND i.state='pending' AND i.expires_at>$3
-   ) roster LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$1 ORDER BY roster.reservation_id,roster.position`,
-        [congregationId, month, now],
+   ) roster JOIN identity_account a ON a.id=roster.account_id LEFT JOIN privacy_person pp ON pp.account_id=a.id LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$1 ORDER BY roster.reservation_id,roster.position`,
+        [congregationId, month, now, legacyAccessEnabled()],
       )
     ).rows;
     const missingNames = [
@@ -80,7 +95,7 @@ export class ScheduleReportsService {
       ),
     ];
     const snapshot = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       title: 'Testemunho Público',
       congregationName: c.name,
       timezone: c.timezone,
@@ -97,7 +112,7 @@ export class ScheduleReportsService {
         participants: roster
           .filter((p) => p.reservation_id === r.id)
           .map((p) => ({
-            name: p.display_name ?? null,
+            name: p.adult ? shortName(p.display_name) : 'Vaga ocupada',
             status: p.status,
             responsible: p.position === 1,
           })),

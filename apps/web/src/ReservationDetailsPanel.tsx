@@ -142,7 +142,7 @@ export function ReservationDetailsPanel({
           {data.cancelledAt && <p>Reserva cancelada.</p>}
           <ul>
             {data.participants.map((p) => (
-              <li key={p.accountId}>
+              <li key={p.position}>
                 {p.position === 1 ? 'Responsável' : 'Participante'}:{' '}
                 {p.name || 'Nome ainda não informado'}
               </li>

@@ -1,3 +1,8 @@
+import {
+  legacyAccessEnabled,
+  requireAdult,
+  suspendUncovered,
+} from '../privacy-access.js';
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import type { SessionIdentity } from '../auth/session.store.js';
@@ -97,7 +102,18 @@ export class PgIdentityRepository implements IdentityRepository {
         identity.emailVerified,
       ],
     );
-    return account(result.rows[0]!);
+    const identityAccount = account(result.rows[0]!);
+    if (identityAccount.isMaster) {
+      const verified = await this.pool.query(
+        "SELECT 1 FROM privacy_person WHERE account_id=$1 AND age_band='ADULT'",
+        [identityAccount.accountId],
+      );
+      identityAccount.isMaster = Boolean(
+        verified.rowCount ||
+        (result.rows[0]!.legacy_access && legacyAccessEnabled()),
+      );
+    }
+    return identityAccount;
   }
 
   async hasMaster(): Promise<boolean> {
@@ -144,8 +160,11 @@ export class PgIdentityRepository implements IdentityRepository {
     congregationId: string,
   ): Promise<Membership | undefined> {
     const result = await this.pool.query<MembershipRow>(
-      'SELECT * FROM membership WHERE account_id = $1 AND congregation_id = $2',
-      [accountId, congregationId],
+      `SELECT m.* FROM membership m JOIN identity_account a ON a.id=m.account_id
+       LEFT JOIN privacy_person p ON p.account_id=a.id
+       WHERE m.account_id=$1 AND m.congregation_id=$2
+         AND (m.role<>'LOCAL_ADMIN' OR coalesce(p.age_band='ADULT',a.legacy_access AND $3))`,
+      [accountId, congregationId, legacyAccessEnabled()],
     );
     return result.rows[0] ? membership(result.rows[0]) : undefined;
   }
@@ -155,9 +174,16 @@ export class PgIdentityRepository implements IdentityRepository {
     const result = await this.pool.query<MembershipRow>(
       `SELECT m.*, c.name AS congregation_name
        FROM membership m JOIN congregation c ON c.id = m.congregation_id
-       WHERE m.account_id = $1 AND m.status = 'ACTIVE'
+       JOIN identity_account a ON a.id=m.account_id
+       LEFT JOIN privacy_person p ON p.account_id=a.id
+       WHERE m.account_id=$1 AND m.status='ACTIVE'
+         AND (coalesce(p.age_band='ADULT',a.legacy_access AND $2) OR
+           (m.role='PUBLISHER' AND EXISTS(SELECT 1 FROM guardian_link l
+             JOIN identity_account g ON g.id=l.guardian_id AND g.email_verified
+             WHERE l.person_id=p.id AND l.congregation_id=m.congregation_id
+               AND l.verified_at IS NOT NULL AND l.revoked_at IS NULL)))
        ORDER BY c.name`,
-      [accountId],
+      [accountId, legacyAccessEnabled()],
     );
     return result.rows.map((row) => ({
       ...membership(row),
@@ -309,6 +335,16 @@ export class PgIdentityRepository implements IdentityRepository {
       ) {
         throw new Error('Convite indisponível.');
       }
+      if (
+        current.target_role === 'LOCAL_ADMIN' ||
+        current.kind === 'MASTER_BOOTSTRAP'
+      ) {
+        await requireAdult(
+          client,
+          accountId,
+          current.congregation_id ?? '00000000-0000-0000-0000-000000000000',
+        );
+      }
       if (current.kind === 'MASTER_BOOTSTRAP') {
         const master = await client.query<{ found: boolean }>(
           'SELECT EXISTS (SELECT 1 FROM identity_account WHERE is_master) AS found',
@@ -378,6 +414,16 @@ export class PgIdentityRepository implements IdentityRepository {
     event: AuditEvent,
   ): Promise<Membership> {
     return this.transaction(async (client) => {
+      if (patch.role === 'LOCAL_ADMIN') {
+        const target = (
+          await client.query(
+            'SELECT account_id,congregation_id FROM membership WHERE id=$1',
+            [id],
+          )
+        ).rows[0];
+        if (target)
+          await requireAdult(client, target.account_id, target.congregation_id);
+      }
       const result = await client.query<MembershipRow>(
         `UPDATE membership SET
            role = COALESCE($2, role),
@@ -403,6 +449,26 @@ export class PgIdentityRepository implements IdentityRepository {
           event.membershipId ?? null,
         ],
       );
+      if (patch.status === 'REVOKED') {
+        const group = result.rows[0].congregation_id;
+        await client.query(
+          'SELECT id FROM congregation WHERE id=$1 FOR UPDATE',
+          [group],
+        );
+        await client.query(
+          `WITH ended AS (
+            UPDATE guardian_link l SET revoked_at=now(),revoked_by=$3
+            FROM privacy_person p WHERE l.person_id=p.id AND p.account_id=$1
+              AND l.congregation_id=$2 AND l.revoked_at IS NULL RETURNING l.id
+          )
+          UPDATE participation_grant g SET revoked_at=now()
+          WHERE g.revoked_at IS NULL AND (g.link_id IN (SELECT id FROM ended)
+            OR (g.companion_id=$1 AND EXISTS (
+              SELECT 1 FROM guardian_link l WHERE l.id=g.link_id AND l.congregation_id=$2)))`,
+          [result.rows[0].account_id, group, event.actorAccountId],
+        );
+        await suspendUncovered(client, group);
+      }
       return membership(result.rows[0]);
     });
   }

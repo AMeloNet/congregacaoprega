@@ -12,7 +12,8 @@ it('shows a stable registration code without congregation access and approves it
         JSON.stringify({
           code: 'AB12CD34EF',
           displayName: 'Example',
-          phone: '11999990000',
+          phone: '',
+          canProvidePhone: false,
         }),
       );
     return new Response(
@@ -25,7 +26,7 @@ it('shows a stable registration code without congregation access and approves it
       <RegistrationPanel csrfToken="test-csrf" email="example@example.test" />,
     );
     await user.type(await screen.findByLabelText('Nome completo'), 'Example');
-    await user.type(screen.getByLabelText('Telefone'), '11999990000');
+    expect(screen.queryByLabelText(/Telefone/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Gerar meu código' }));
     expect(await screen.findByText('AB12CD34EF')).toBeInTheDocument();
     expect(
@@ -36,7 +37,7 @@ it('shows a stable registration code without congregation access and approves it
       expect.objectContaining({
         method: 'PUT',
         headers: expect.objectContaining({ 'x-csrf-token': 'test-csrf' }),
-        body: JSON.stringify({ displayName: 'Example', phone: '11999990000' }),
+        body: JSON.stringify({ displayName: 'Example' }),
       }),
     );
     view.unmount();

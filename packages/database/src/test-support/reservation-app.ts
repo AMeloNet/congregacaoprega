@@ -67,6 +67,7 @@ export async function reservationApp(
     "INSERT INTO equipment (id,congregation_id,name,type) VALUES ($1,$2,'Management cart','CART')",
     [randomUUID(), congregation],
   );
+  await pool.query('UPDATE identity_account SET legacy_access = true');
   const moduleRef = await Test.createTestingModule({
     controllers: [IdentityController, ScheduleEmailController],
     providers: [

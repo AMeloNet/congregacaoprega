@@ -82,7 +82,7 @@ describe('publisher display names', () => {
         const detail = await (
           await f.request(`reservations/${r.id}`, 2, undefined, 'GET')
         ).json();
-        expect(detail.participants[0].name).toBe('Nome atualizado');
+        expect(detail.participants[0].name).toBe('Nome a.');
         expect(JSON.stringify(detail)).not.toContain('@example.test');
         const directory = await (
           await f.request('reservation-publishers', 0, undefined, 'GET')

@@ -75,6 +75,7 @@ describe('weekly recurrence HTTP and PostgreSQL', () => {
         'INSERT INTO point_weekly_hours_day (point_id,day,mode,intervals) VALUES ($1,$2,\'intervals\',\'[{"start":"08:00","end":"08:30"},{"start":"08:30","end":"20:00"}]\')',
         [point, weekday],
       );
+      await pool.query('UPDATE identity_account SET legacy_access = true');
       const moduleRef = await Test.createTestingModule({
         controllers: [IdentityController],
         providers: [

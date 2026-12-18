@@ -1,3 +1,9 @@
+import {
+  requireAdult,
+  suspendUncovered,
+  shortName,
+  legacyAccessEnabled,
+} from './privacy-access.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
@@ -86,8 +92,8 @@ export class ReservationAdministrationService {
       const positions = await groupPositions(client, reservationId, this.now());
       const participants = (
         await client.query(
-          `SELECT roster.account_id AS "accountId",roster.position,p.display_name AS name FROM (SELECT responsible_account_id AS account_id,1 AS position FROM reservation WHERE id=$1 UNION ALL SELECT account_id,position FROM reservation_participation WHERE reservation_id=$1) roster LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$2 ORDER BY roster.position`,
-          [reservationId, congregationId],
+          `SELECT roster.account_id AS "accountId",roster.position,p.display_name AS name,coalesce(pp.age_band='ADULT',a.legacy_access AND $3) AS adult FROM (SELECT responsible_account_id AS account_id,1 AS position FROM reservation WHERE id=$1 UNION ALL SELECT account_id,position FROM reservation_participation WHERE reservation_id=$1) roster JOIN identity_account a ON a.id=roster.account_id LEFT JOIN privacy_person pp ON pp.account_id=a.id LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$2 ORDER BY roster.position`,
+          [reservationId, congregationId, legacyAccessEnabled()],
         )
       ).rows;
       const history =
@@ -110,7 +116,21 @@ export class ReservationAdministrationService {
         equipmentType: r.equipment_type,
         thirdPositionOpen: r.third_position_open,
         cancelledAt: r.cancelled_at,
-        participants,
+        participants: participants.map(
+          ({ adult, accountId: id, name, position }) => {
+            if (member.role === 'LOCAL_ADMIN')
+              return { accountId: id, name, position };
+            const sameGroup =
+              !r.cancelled_at &&
+              participants.some((p) => p.accountId === accountId);
+            if (!adult && !sameGroup) return { position, name: 'Vaga ocupada' };
+            return {
+              position,
+              name: shortName(name),
+              ...(id === accountId ? { accountId: id } : {}),
+            };
+          },
+        ),
         revision: reservationRevision(r, positions),
         timezone: c.timezone,
         history,
@@ -299,6 +319,7 @@ export class ReservationAdministrationService {
         result = { reservationId, removedAccountId: target };
       } else if (body.action === 'responsible') {
         const target = body.accountId!;
+        await requireAdult(client, target, congregationId);
         const participant = confirmed.find((p) => p.account_id === target);
         if (!participant)
           throw unavailable(
@@ -330,6 +351,7 @@ export class ReservationAdministrationService {
           previousResponsibleLeft: true,
         };
       }
+      await suspendUncovered(client, congregationId, reservationId);
       const recipients = [
         r.responsible_account_id,
         ...positions.map((p) => p.account_id),

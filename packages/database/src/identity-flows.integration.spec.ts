@@ -43,6 +43,7 @@ describe('IDN-001C functional identity flows on PostgreSQL', () => {
         csrfToken: 'not-persisted',
       });
 
+      await pool.query('UPDATE identity_account SET legacy_access = true');
       const bootstrap = await service.issueMasterBootstrap(
         'bootstrap-secret',
         master.email,

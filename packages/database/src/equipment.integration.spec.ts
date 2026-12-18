@@ -68,6 +68,7 @@ describe('EQP-001 equipment lifecycle', () => {
         "INSERT INTO membership (id,account_id,congregation_id,role) VALUES ($1,$2,$3,'LOCAL_ADMIN'),($4,$2,$5,'PUBLISHER')",
         [randomUUID(), actor, a, randomUUID(), b],
       );
+      await pool.query('UPDATE identity_account SET legacy_access = true');
       const service = new EquipmentService(pool);
       expect(await service.execute(actor, a, 'list')).toEqual([]);
       const item = await service.execute(actor, a, 'create', {

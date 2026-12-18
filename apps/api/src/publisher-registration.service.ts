@@ -1,3 +1,4 @@
+import { legacyAccessEnabled } from './privacy-access.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -15,13 +16,14 @@ export class PublisherRegistrationService {
     try {
       await client.query('BEGIN');
       const account = await client.query(
-        'SELECT id FROM identity_account WHERE id=$1 AND email_verified FOR UPDATE',
-        [accountId],
+        "SELECT a.id,coalesce(p.age_band='ADULT',a.legacy_access AND $2) AS adult FROM identity_account a LEFT JOIN privacy_person p ON p.account_id=a.id WHERE a.id=$1 AND a.email_verified FOR UPDATE OF a",
+        [accountId, legacyAccessEnabled()],
       );
       if (!account.rowCount)
         throw new ForbiddenException('Confirme seu e-mail antes de continuar.');
       if (input !== undefined) {
         const body = input as { displayName?: unknown; phone?: unknown };
+        const phone = body?.phone === undefined ? '' : body.phone;
         if (
           !body ||
           typeof body !== 'object' ||
@@ -33,9 +35,11 @@ export class PublisherRegistrationService {
           !body.displayName.trim() ||
           body.displayName.trim().length > 120 ||
           /[\p{Cc}\p{Cf}]/u.test(body.displayName) ||
-          typeof body.phone !== 'string' ||
-          !/^[+()\d .-]{8,30}$/.test(body.phone.trim()) ||
-          body.phone.replace(/\D/g, '').length < 8
+          typeof phone !== 'string' ||
+          (phone !== '' &&
+            (!account.rows[0].adult ||
+              !/^[+()\d .-]{8,30}$/.test(phone.trim()) ||
+              phone.replace(/\D/g, '').length < 8))
         )
           throw new BadRequestException(
             'Informe nome de até 120 caracteres e telefone válido.',
@@ -49,7 +53,7 @@ export class PublisherRegistrationService {
           ).join('');
           const saved = await client.query(
             'INSERT INTO publisher_registration (account_id,code,display_name,phone) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING account_id',
-            [accountId, code, body.displayName.trim(), body.phone.trim()],
+            [accountId, code, body.displayName.trim(), phone.trim()],
           );
           if (
             saved.rowCount ||
@@ -63,8 +67,12 @@ export class PublisherRegistrationService {
             break;
         }
         await client.query(
-          'UPDATE publisher_registration SET display_name=$2,phone=$3 WHERE account_id=$1',
-          [accountId, body.displayName.trim(), body.phone.trim()],
+          'UPDATE publisher_registration SET display_name=$2,phone=coalesce($3,phone) WHERE account_id=$1',
+          [
+            accountId,
+            body.displayName.trim(),
+            body.phone === undefined ? null : phone.trim(),
+          ],
         );
       }
       const result =
@@ -75,7 +83,12 @@ export class PublisherRegistrationService {
           )
         ).rows[0] ?? null;
       await client.query('COMMIT');
-      return result;
+      if (!result) return null;
+      return {
+        ...result,
+        canProvidePhone: account.rows[0].adult,
+        phone: account.rows[0].adult ? result.phone : '',
+      };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;

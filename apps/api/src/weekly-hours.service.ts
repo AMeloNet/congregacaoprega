@@ -1,3 +1,4 @@
+import { requireAdult } from './privacy-access.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -135,6 +136,7 @@ export class WeeklyHoursService {
         [accountId, congregationId],
       );
       if (!access.rowCount) throw new ForbiddenException('Acesso negado.');
+      await requireAdult(client, accountId, congregationId);
       const congregation = (
         await client.query(
           'SELECT timezone, weekly_hours_version AS "timezoneVersion" FROM congregation WHERE id=$1 FOR UPDATE',
