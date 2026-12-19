@@ -138,18 +138,6 @@ export function ReservationDetailsPanel({
           <h3>
             {data.date.split('-').reverse().join('/')} · {data.pointName}
           </h3>
-          {!data.cancelledAt && (
-            <details>
-              <summary>Código para autorização de menor</summary>
-              <p>Compartilhe somente com o responsável legal.</p>
-              <input
-                aria-label="Código da reserva"
-                readOnly
-                value={reservationId}
-                onFocus={(e) => e.currentTarget.select()}
-              />
-            </details>
-          )}
           <PointPhoto context={context} pointId={data.pointId} />
           {data.cancelledAt && <p>Reserva cancelada.</p>}
           <ul>

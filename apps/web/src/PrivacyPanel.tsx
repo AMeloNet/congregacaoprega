@@ -2,9 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import './privacy.css';
 
 const bands = {
-  UNDER_12: 'Até 11 anos',
-  '12_15': '12 a 15 anos',
-  '16_17': '16 a 17 anos',
+  MINOR: 'Menor de 18 anos',
   ADULT: '18 anos ou mais',
 };
 type Person = {
@@ -14,17 +12,10 @@ type Person = {
   age_band: keyof typeof bands | null;
 };
 type Slot = { date: string; hour: number; point: string };
-type Choice = Slot & {
-  id: string;
-  name: string | null;
-  position: number;
-  duration: number;
-};
 type Link = {
   id: string;
   name: string | null;
   age_band: keyof typeof bands | null;
-  confirmed_at: string | null;
   verified_at: string | null;
   guardian_id?: string;
   person_id?: string;
@@ -33,6 +24,8 @@ type Link = {
   schedule: (Slot & { id: string; confirmed: boolean })[];
   grants: (Slot & {
     grantId: string;
+    standing: boolean;
+    reference: string;
     companion: string | null;
     ended: boolean;
     withdrawn: boolean;
@@ -81,7 +74,7 @@ async function request(
       response.status === 409
         ? 'Registro já existente. Atualize a lista.'
         : response.status === 400
-          ? 'Confira os códigos e a compatibilidade entre a faixa e o mês informado.'
+          ? 'Confira o código e os dados informados.'
           : response.status === 403
             ? 'Ação não permitida. Verifique o acesso e a situação do vínculo.'
             : response.status === 404
@@ -89,18 +82,6 @@ async function request(
               : 'Não foi possível concluir. Atualize e tente novamente.',
     );
   return response.json();
-}
-function Method() {
-  return (
-    <label>
-      Método de conferência
-      <select required name="method" defaultValue="">
-        <option value="">Selecione</option>
-        <option value="IN_PERSON">Presencial</option>
-        <option value="VERIFIED_RECORD">Conferência de registro</option>
-      </select>
-    </label>
-  );
 }
 function Administration({
   people,
@@ -117,15 +98,15 @@ function Administration({
   const pending = people.filter(
     (p) => p.accountId !== accountId && !p.age_band,
   );
-  const child = band === 'UNDER_12';
+
   return (
     <>
       <form
         onSubmit={(e) => {
           const data = values(e);
-          const person = child
-            ? data.name
-            : pending.find((p) => p.accountId === data.accountId)?.name;
+          const person = pending.find(
+            (p) => p.accountId === data.accountId,
+          )?.name;
           if (
             window.confirm(
               'Registrar ' +
@@ -133,18 +114,18 @@ function Administration({
                 ' para ' +
                 person +
                 '? A classificação não pode ser alterada nesta tela.' +
-                (child || band === 'ADULT'
+                (band === 'ADULT'
                   ? ''
                   : ' Isso remove telefone e foto em todas as congregações e pode suspender participações.'),
             )
           )
-            save(child ? 'dependent' : 'age', data);
+            save('age', data);
         }}
       >
         <h3>Verificar idade</h3>
         <p>
-          Confira pessoalmente ou consulte um registro. Não anexe nem transcreva
-          documentos. A faixa da conta vale em todas as congregações.
+          Contas próprias a partir dos 12 anos. A classificação vale em todas as
+          congregações.
         </p>
         <label>
           Faixa etária
@@ -158,55 +139,59 @@ function Administration({
             {Object.entries(bands).map(([key, label]) => (
               <option key={key} value={key}>
                 {label}
-                {key === 'UNDER_12' ? ' · novo perfil sem login' : ''}
               </option>
             ))}
           </select>
         </label>
         {band && (
           <>
-            {child ? (
-              <label>
-                Nome do dependente
-                <input required name="name" maxLength={120} />
-              </label>
-            ) : (
-              <label>
-                Conta sem classificação
-                <select name="accountId" required defaultValue="">
-                  <option value="">
-                    {pending.length ? 'Selecione' : 'Nenhuma conta pendente'}
+            <label>
+              Conta sem classificação
+              <select name="accountId" required defaultValue="">
+                <option value="">
+                  {pending.length ? 'Selecione' : 'Nenhuma conta pendente'}
+                </option>
+                {pending.map((p) => (
+                  <option key={p.accountId} value={p.accountId!}>
+                    {p.name} · {p.accountId!.slice(-8)}
                   </option>
-                  {pending.map((p) => (
-                    <option key={p.accountId} value={p.accountId!}>
-                      {p.name} · {p.accountId!.slice(-8)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {band !== 'ADULT' && (
-              <label>
-                Mês em que completa 18 anos
-                <input
-                  required
-                  type="month"
-                  name="majorityMonth"
-                  placeholder="AAAA-MM"
-                />
-              </label>
-            )}
-            <Method />
-            <button className="button" disabled={!child && !pending.length}>
-              {child ? 'Cadastrar dependente' : 'Registrar faixa etária'}
+                ))}
+              </select>
+            </label>
+            <button className="button" disabled={!pending.length}>
+              Registrar faixa etária
             </button>
           </>
         )}
       </form>
+      <details>
+        <summary>Cadastrar criança de até 11 anos sem login</summary>
+        <form
+          onSubmit={(e) =>
+            save('dependent', { ...values(e), ageBand: 'MINOR' })
+          }
+        >
+          <label>
+            Nome do dependente
+            <input required name="name" maxLength={120} />
+          </label>
+          <button className="button">Cadastrar dependente</button>
+        </form>
+      </details>
       <form
         onSubmit={(e) => {
           const data = values(e);
-          save('link', { ...data, guardianId: data.guardianId!.trim() });
+          const id = data.guardianId!.trim();
+          if (
+            window.confirm(
+              'Confirma que a conta de final ' +
+                id.slice(-8) +
+                ' pertence ao responsável legal adulto de ' +
+                minors.find((p) => p.personId === data.personId)?.name +
+                '? O acesso será imediato.',
+            )
+          )
+            save('link', { ...data, guardianId: id, guardianAgeBand: 'ADULT' });
         }}
       >
         <h3>Vincular responsável legal</h3>
@@ -244,7 +229,9 @@ function Administration({
                   {people
                     .filter(
                       (p) =>
-                        p.accountId && (!p.age_band || p.age_band === 'ADULT'),
+                        p.accountId &&
+                        p.accountId !== accountId &&
+                        (!p.age_band || p.age_band === 'ADULT'),
                     )
                     .map((p) => (
                       <option value={p.accountId!} key={p.accountId}>
@@ -254,7 +241,7 @@ function Administration({
                 </select>
               </label>
             )}
-            <button className="button">Solicitar confirmação</button>
+            <button className="button">Vincular responsável</button>
           </>
         ) : (
           <p>Cadastre ou classifique um menor para iniciar o vínculo.</p>
@@ -272,120 +259,72 @@ function Authorizations({
   csrf: string;
   save: Save;
 }) {
-  const [code, setCode] = useState('');
-  const [options, setOptions] = useState<Choice[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  async function lookup(reservationId: string) {
+  async function authorize(e: FormEvent<HTMLFormElement>) {
+    const companionId = values(e).companionId!.trim();
+    const body = { linkId: link.id, companionId };
     setLoading(true);
     setError('');
-    setCode(reservationId);
-    setOptions([]);
     try {
-      setOptions(
-        await request(base(link.groupId) + 'options', csrf, {
-          reservationId,
-          linkId: link.id,
-        }),
+      const result = await request(
+        base(link.groupId) + 'companion',
+        csrf,
+        body,
       );
+      const label = (result.name || 'Conta') + ' · ' + companionId.slice(-8);
+      if (
+        window.confirm(
+          'Autorizar ' +
+            label +
+            ' a acompanhar ' +
+            (link.name || 'este dependente') +
+            ' em todas as reservas desta congregação até você retirar a autorização?',
+        )
+      )
+        save('authorize', body, link.groupId);
     } catch {
       setError(
-        'Reserva indisponível ou sem adulto confirmado e verificado. Confira o código.',
+        'Confira o código. O acompanhante precisa ser um adulto verificado e ativo nesta congregação.',
       );
     } finally {
       setLoading(false);
     }
   }
-  const first = options[0];
   return (
     <>
-      {link.schedule.map((s) => (
-        <p key={s.id}>
-          {s.confirmed ? 'Participação confirmada' : 'Convite pendente'} ·{' '}
-          {slot(s)}{' '}
-          <button
-            className="button outline"
-            disabled={loading}
-            onClick={() => lookup(s.id)}
-          >
-            Ver acompanhantes
-          </button>
-        </p>
-      ))}
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          void lookup(code.trim());
-        }}
-      >
+      <form onSubmit={authorize}>
         <label>
-          Código da reserva
+          Código da conta do acompanhante
           <input
             required
-            disabled={loading}
-            value={code}
+            name="companionId"
             autoComplete="off"
-            onChange={(e) => {
-              setOptions([]);
-              setCode(e.target.value);
-            }}
+            disabled={loading}
           />
         </label>
         <small>
-          Para uma vaga aberta, peça o código disponível nos detalhes da
-          reserva.
+          Peça o código ao adulto em Minha conta → Dependentes. A autorização
+          vale para todas as reservas desta congregação até ser retirada. O
+          adulto precisa estar confirmado no grupo.
         </small>
-        <button className="button outline" disabled={loading}>
-          {loading ? 'Consultando…' : 'Consultar reserva'}
+        <button className="button" disabled={loading}>
+          {loading ? 'Consultando…' : 'Autorizar acompanhante'}
         </button>
+        {error && <p role="alert">{error}</p>}
       </form>
-      {error && <p role="alert">{error}</p>}
-      {first && (
-        <form
-          onSubmit={(e) => {
-            const data = values(e);
-            if (
-              window.confirm(
-                'Autorizar a participação de ' +
-                  link.name +
-                  ' com o adulto escolhido somente nesta reserva?',
-              )
-            )
-              save(
-                'grant',
-                { linkId: link.id, reservationId: code, ...data },
-                link.groupId,
-              );
-          }}
-        >
-          <strong>
-            {slot(first)} · {first.duration}h de duração
-          </strong>
-          <label>
-            Adulto confirmado
-            <select name="companionId" defaultValue="" required>
-              <option value="">Selecione</option>
-              {options.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name || 'Nome indisponível'} · posição {o.position}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p>
-            Confirme a identidade do adulto antes de autorizar. A autorização
-            não ocupa a vaga.
-          </p>
-          <button className="button">
-            Autorizar participação e acompanhante
-          </button>
-        </form>
-      )}
+      {link.schedule.map((s) => (
+        <p key={s.id}>
+          {s.confirmed ? 'Participação confirmada' : 'Convite pendente'} ·{' '}
+          {slot(s)}
+        </p>
+      ))}
       <h4>Histórico de autorizações</h4>
       {!link.grants.length && <p>Nenhuma autorização registrada.</p>}
       {link.grants.map((g) => (
         <p key={g.grantId}>
-          {slot(g)} · {g.companion || 'Nome indisponível'} ·{' '}
+          {g.standing ? 'Todas as reservas' : slot(g)} ·{' '}
+          {g.companion || 'Conta'} · {g.reference} ·{' '}
           {g.withdrawn ? (
             'Retirada'
           ) : g.ended ? (
@@ -396,7 +335,7 @@ function Authorizations({
               onClick={() => {
                 if (
                   window.confirm(
-                    'Retirar autorização? Sem outro acompanhante autorizado, a participação será suspensa.',
+                    'Retirar autorização? Participações sem outro acompanhante autorizado serão suspensas.',
                   )
                 )
                   save(
@@ -461,11 +400,7 @@ export function PrivacyPanel({
     setMessage('');
     try {
       await request(base(groupId) + action, csrfToken, body);
-      setMessage(
-        action === 'link'
-          ? 'Vínculo solicitado. Confira a referência com o responsável em particular.'
-          : 'Alteração registrada.',
-      );
+      setMessage('Alteração registrada.');
       reload();
     } catch (err) {
       setError(
@@ -520,8 +455,8 @@ export function PrivacyPanel({
                 />
               </label>
               <p>
-                Envie o código somente ao administrador local. Confira com ele a
-                referência do vínculo antes de confirmar.
+                Compartilhe em particular com o administrador para ser
+                responsável ou com o responsável legal para ser acompanhante.
               </p>
             </>
           )}
@@ -549,36 +484,16 @@ export function PrivacyPanel({
                 <p>
                   {l.verified_at
                     ? 'Vínculo validado'
-                    : l.confirmed_at
-                      ? 'Aguardando conferência administrativa'
-                      : 'Aguardando confirmação do responsável'}
+                    : 'Aguardando conferência administrativa'}
                 </p>
-                {!group && !l.confirmed_at && (
-                  <button
-                    className="button"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          'Confirma que é responsável legal pelo menor da referência ' +
-                            l.id.slice(-8) +
-                            '?',
-                        )
-                      )
-                        save('confirm', { linkId: l.id }, l.groupId);
-                    }}
-                  >
-                    Confirmar responsabilidade legal
-                  </button>
-                )}
                 {group &&
-                  l.confirmed_at &&
                   !l.verified_at &&
                   (l.guardian_id === data.accountId ? (
                     <p>Outro administrador deve validar seu vínculo.</p>
                   ) : (
                     <form
                       onSubmit={(e) => {
-                        const body = values(e);
+                        e.preventDefault();
                         if (
                           window.confirm(
                             'Confirma a maioridade e a representação legal desta pessoa?',
@@ -587,11 +502,9 @@ export function PrivacyPanel({
                           save('verify', {
                             linkId: l.id,
                             guardianAgeBand: 'ADULT',
-                            ...body,
                           });
                       }}
                     >
-                      <Method />
                       <button className="button">
                         Validar maioridade e representação
                       </button>

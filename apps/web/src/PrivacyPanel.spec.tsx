@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { PrivacyPanel } from './PrivacyPanel.js';
 import { canOpenScreen } from './GroupedMenu.js';
 
-it('separates local verification from guardian confirmation, authorization and withdrawal', async () => {
+it('links a guardian in one step and manages standing companion authorization', async () => {
   expect(canOpenScreen('protecao', false, true, true)).toBe(false);
   expect(canOpenScreen('dependentes', false, false, false)).toBe(true);
   const user = userEvent.setup();
@@ -13,7 +13,6 @@ it('separates local verification from guardian confirmation, authorization and w
     groupName: 'Grupo',
     groupId: 'local',
     guardian_id: 'externo',
-    confirmed_at: false,
     verified_at: false,
   };
   let granted = false;
@@ -22,9 +21,14 @@ it('separates local verification from guardian confirmation, authorization and w
   vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
     const action = path.split('/').pop();
     if (action === 'people')
-      return Response.json({ accountId: 'admin', people: [] });
+      return Response.json({
+        accountId: 'admin',
+        people: [{ name: 'Dependente', age_band: 'MINOR', personId: 'menor' }],
+      });
     if (action === 'links')
-      return Response.json([{ ...link, name: 'Dependente' }]);
+      return Response.json(
+        link.verified_at ? [{ ...link, name: 'Dependente' }] : [],
+      );
     if (action === 'dependents')
       return Response.json({
         accountId: 'externo',
@@ -34,12 +38,13 @@ it('separates local verification from guardian confirmation, authorization and w
             ...(link.verified_at
               ? {
                   name: 'Dependente',
-                  age_band: '12_15',
+                  age_band: 'MINOR',
                   schedule: [slot],
                   grants: granted
                     ? [
                         {
-                          ...slot,
+                          standing: true,
+                          reference: 'adulto',
                           grantId: 'autorizacao',
                           companion: 'Adulto A.',
                         },
@@ -52,52 +57,43 @@ it('separates local verification from guardian confirmation, authorization and w
       });
     expect(options.headers).toMatchObject({ 'x-csrf-token': 'teste' });
     calls.push([path, JSON.parse(String(options.body))]);
-    if (action === 'confirm') link.confirmed_at = true;
-    if (action === 'verify') link.verified_at = true;
-    if (action === 'options')
-      return Response.json([
-        { ...slot, id: 'adulto', name: 'Adulto A.', duration: 1, position: 1 },
-      ]);
-    if (action === 'grant') granted = true;
+    if (action === 'link') link.verified_at = true;
+    if (action === 'companion') return Response.json({ name: 'Adulto A.' });
+    if (action === 'authorize') granted = true;
     if (action === 'withdraw') granted = false;
     return Response.json({});
   });
   try {
-    const view = render(<PrivacyPanel csrfToken="teste" />);
-    await user.click(
-      await screen.findByText('Confirmar responsabilidade legal'),
-    );
-    await screen.findByText(/Aguardando conferência/);
-    expect(screen.queryByText(/Dependente ·/)).toBeNull();
-    view.rerender(<PrivacyPanel key="admin" group="local" csrfToken="teste" />);
+    const view = render(<PrivacyPanel group="local" csrfToken="teste" />);
     await user.selectOptions(
-      await screen.findByLabelText(/Método de conferência/),
-      'IN_PERSON',
+      await screen.findByLabelText(/^Dependente/),
+      'menor',
     );
-    await user.click(screen.getByText('Validar maioridade e representação'));
+    await user.click(screen.getByLabelText(/Usar código de conta/));
+    await user.type(screen.getByLabelText(/Código fornecido/), 'externo');
+    await user.click(screen.getByText('Vincular responsável'));
     await screen.findByText('Vínculo validado');
     view.rerender(<PrivacyPanel key="guardian" csrfToken="teste" />);
-    await user.click(await screen.findByText('Ver acompanhantes'));
-    await user.selectOptions(
-      await screen.findByLabelText(/Adulto confirmado/),
+    await user.type(
+      await screen.findByLabelText('Código da conta do acompanhante'),
       'adulto',
     );
-    await user.click(screen.getByText('Autorizar participação e acompanhante'));
+    await user.click(screen.getByText('Autorizar acompanhante'));
+    await screen.findByText(/Todas as reservas/);
     await user.click(await screen.findByText('Retirar autorização'));
     await waitFor(() =>
       expect(screen.getByText('Nenhuma autorização registrada.')).toBeTruthy(),
     );
     const base = '/api/congregations/local/privacy/';
     const linkId = 'vinculo',
-      reservationId = 'reserva';
+      companionId = 'adulto';
     expect(calls).toEqual([
-      [base + 'confirm', { linkId }],
       [
-        base + 'verify',
-        { linkId, method: 'IN_PERSON', guardianAgeBand: 'ADULT' },
+        base + 'link',
+        { personId: 'menor', guardianId: 'externo', guardianAgeBand: 'ADULT' },
       ],
-      [base + 'options', { linkId, reservationId }],
-      [base + 'grant', { linkId, reservationId, companionId: 'adulto' }],
+      [base + 'companion', { linkId, companionId }],
+      [base + 'authorize', { linkId, companionId }],
       [base + 'withdraw', { linkId, grantId: 'autorizacao' }],
     ]);
   } finally {

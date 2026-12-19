@@ -566,7 +566,7 @@ model PrivacyPerson {
   majorityMonth String? @map("majority_month") @db.VarChar(7)
   verifiedBy String @map("verified_by") @db.Uuid
   verifiedAt DateTime @default(now()) @map("verified_at") @db.Timestamptz(6)
-  method String
+  method String?
   account IdentityAccount? @relation("PersonAccount",fields:[accountId],references:[id],onDelete:Restrict)
   congregation Congregation? @relation(fields:[congregationId],references:[id],onDelete:Restrict)
   verifier IdentityAccount @relation("AgeVerifier",fields:[verifiedBy],references:[id],onDelete:Restrict)
@@ -602,12 +602,12 @@ model ParticipationGrant {
   id String @id @default(uuid()) @db.Uuid
   linkId String @map("link_id") @db.Uuid
   companionId String @map("companion_id") @db.Uuid
-  reservationId String @map("reservation_id") @db.Uuid
+  reservationId String? @map("reservation_id") @db.Uuid
   grantedAt DateTime @default(now()) @map("granted_at") @db.Timestamptz(6)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
   link GuardianLink @relation(fields:[linkId],references:[id],onDelete:Restrict)
   companion IdentityAccount @relation(fields:[companionId],references:[id],onDelete:Restrict)
-  reservation Reservation @relation(fields:[reservationId],references:[id],onDelete:Restrict)
+  reservation Reservation? @relation(fields:[reservationId],references:[id],onDelete:Restrict)
   @@index([reservationId])
   @@map("participation_grant")
 }

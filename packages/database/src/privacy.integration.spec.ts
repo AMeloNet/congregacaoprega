@@ -2,7 +2,7 @@ import { runPrisma, withDisposableDatabase } from './test-support/database.js';
 import { reservationApp } from './test-support/reservation-app.js';
 import { PgIdentityRepository } from '../../../apps/api/src/identity/pg-identity.repository.js';
 
-it('enforces local age verification, supervised access, reservation grants and revocation over HTTP', async () => {
+it('enforces local age verification, supervised access, standing authorizations and revocation over HTTP', async () => {
   await withDisposableDatabase(async (url, pool) => {
     expect(runPrisma(url, ['migrate', 'deploy'])).toBe(0);
     const f = await reservationApp(pool);
@@ -12,15 +12,10 @@ it('enforces local age verification, supervised access, reservation grants and r
         f.request('privacy/' + action, user, body);
       const read = (path: string, user: number) =>
         f.request(path, user, undefined, 'GET');
-      const method = 'IN_PERSON';
       expect((await read('schedule', 2)).status).toBe(200);
       vi.stubEnv('PRIVACY_LEGACY_CUTOFF', '2020-01-01T00:00:00Z');
       expect((await read('schedule', 2)).status).toBe(403);
       vi.unstubAllEnvs();
-      const majorityMonth = (years: number) =>
-        new Date(Date.UTC(new Date().getUTCFullYear() + years, 4))
-          .toISOString()
-          .slice(0, 7);
       await pool.query(
         'UPDATE identity_account SET legacy_access=false WHERE id<>$1',
         [id(0)],
@@ -42,7 +37,7 @@ it('enforces local age verification, supervised access, reservation grants and r
         canProvidePhone: false,
       });
       expect((await read('schedule', 2)).status).toBe(403);
-      const adult = { accountId: id(1), ageBand: 'ADULT', method };
+      const adult = { accountId: id(1), ageBand: 'ADULT' };
       expect((await post('age', 1, adult)).status).toBe(403);
       expect(
         (await post('age', 0, { ...adult, accountId: id(5) })).status,
@@ -50,21 +45,33 @@ it('enforces local age verification, supervised access, reservation grants and r
       expect((await post('age', 0, adult)).status).toBe(201);
       const dependent = await post('dependent', 0, {
         name: 'Dependente',
-        ageBand: 'UNDER_12',
-        majorityMonth: majorityMonth(10),
-        method,
+        ageBand: 'MINOR',
       });
       expect(dependent.status).toBe(201);
       const teen = await post('age', 0, {
         accountId: id(2),
-        ageBand: '12_15',
-        majorityMonth: majorityMonth(4),
-        method,
+        ageBand: 'MINOR',
       });
       expect(teen.status).toBe(201);
       const { personId } = await teen.json();
+      expect(
+        (
+          await post('link', 0, {
+            personId,
+            guardianId: id(0),
+            guardianAgeBand: 'ADULT',
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (await post('link', 0, { personId, guardianId: id(5) })).status,
+      ).toBe(400);
       const { linkId } = await (
-        await post('link', 0, { personId, guardianId: id(5) })
+        await post('link', 0, {
+          personId,
+          guardianId: id(5),
+          guardianAgeBand: 'ADULT',
+        })
       ).json();
       const dashboard = async (user: number) =>
         (
@@ -76,18 +83,12 @@ it('enforces local age verification, supervised access, reservation grants and r
       expect(
         (await (await read('privacy/people', 0)).json()).people,
       ).toContainEqual(
-        expect.objectContaining({ name: 'Dependente', age_band: 'UNDER_12' }),
+        expect.objectContaining({ name: 'Dependente', age_band: 'MINOR' }),
       );
       expect((await dashboard(1)).links).toEqual([]);
       expect((await dashboard(5)).links).toMatchObject([
-        { id: linkId, name: null, age_band: null, schedule: [], grants: [] },
+        { id: linkId, age_band: 'MINOR', schedule: [], grants: [] },
       ]);
-      const verification = { linkId, method, guardianAgeBand: 'ADULT' };
-      expect((await post('verify', 0, verification)).status).toBe(403);
-      expect((await post('confirm', 1, { linkId })).status).toBe(404);
-      expect((await post('confirm', 5, { linkId })).status).toBe(201);
-      expect((await read('schedule', 2)).status).toBe(403);
-      expect((await post('verify', 0, verification)).status).toBe(201);
       expect((await read('schedule', 5)).status).toBe(403);
       expect((await read('schedule', 2)).status).toBe(200);
       expect(
@@ -123,20 +124,35 @@ it('enforces local age verification, supervised access, reservation grants and r
       ).toBe(200);
       expect((await (await read(contact, 2)).json()).phone).toBe('');
       expect((await f.request(path + '/join', 2)).status).toBe(403);
-      const grant = {
-        linkId,
-        reservationId: reservation.id,
-        companionId: id(1),
-      };
-      expect((await post('grant', 1, grant)).status).toBe(404);
-      const options = { linkId, reservationId: reservation.id };
-      expect((await post('options', 1, options)).status).toBe(404);
-      const choices = await (await post('options', 5, options)).json();
-      expect(choices).toMatchObject([{ name: 'Adulto T.', id: id(1) }]);
-      expect(choices[0]).not.toHaveProperty('email');
-      const approved = await post('grant', 5, grant);
+      const second = await f.book(1, { date: f.month + '-11' });
+      const secondPath = 'reservations/' + second.id;
+      await pool.query(
+        'INSERT INTO participation_grant(id,link_id,reservation_id,companion_id) VALUES(gen_random_uuid(),$1,$2,$3)',
+        [linkId, reservation.id, id(1)],
+      );
+      expect((await f.request(secondPath + '/join', 2)).status).toBe(403);
+      const oldGrant = (await dashboard(5)).links[0].grants[0];
+      expect(oldGrant.standing).toBe(false);
+      expect(
+        (await post('withdraw', 5, { linkId, grantId: oldGrant.grantId }))
+          .status,
+      ).toBe(201);
+      const grant = { linkId, companionId: id(1) };
+      expect((await post('authorize', 1, grant)).status).toBe(404);
+      expect(
+        (await post('authorize', 5, { linkId, companionId: id(2) })).status,
+      ).toBe(404);
+      expect(
+        (await post('authorize', 5, { linkId, companionId: id(5) })).status,
+      ).toBe(404);
+      expect(await (await post('companion', 5, grant)).json()).toEqual({
+        name: 'Adulto T.',
+      });
+      const approved = await post('authorize', 5, grant);
       expect(approved.status).toBe(201);
       const { grantId } = await approved.json();
+      expect((await post('authorize', 5, grant)).status).toBe(409);
+      expect((await f.request(secondPath + '/join', 2)).status).toBe(201);
       expect((await f.request(path + '/join', 2)).status).toBe(201);
       expect((await (await read(contact, 2)).json()).phone).toBe(owner.phone);
       expect(
@@ -161,8 +177,19 @@ it('enforces local age verification, supervised access, reservation grants and r
       expect((await dashboard(5)).links).toMatchObject([
         {
           name: 'Nome Protegido',
-          schedule: [{ confirmed: true, id: reservation.id }],
-          grants: [{ grantId, companion: 'Adulto T.', withdrawn: false }],
+          schedule: [
+            { confirmed: true, id: reservation.id },
+            { confirmed: true, id: second.id },
+          ],
+          grants: [
+            {
+              grantId,
+              companion: 'Adulto T.',
+              withdrawn: false,
+              standing: true,
+            },
+            { withdrawn: true, standing: false },
+          ],
         },
       ]);
       const preview = await (
@@ -176,15 +203,20 @@ it('enforces local age verification, supervised access, reservation grants and r
       );
       expect((await post('withdraw', 5, { linkId, grantId })).status).toBe(201);
       expect((await (await read(path, 1)).json()).participants).toHaveLength(1);
+      expect(
+        (await (await read(secondPath, 1)).json()).participants,
+      ).toHaveLength(1);
       expect((await post('revoke', 0, { linkId })).status).toBe(201);
       expect((await read('schedule', 2)).status).toBe(403);
       expect((await dashboard(5)).links).toEqual([]);
-      const renewed = await (
-        await post('link', 0, { personId, guardianId: id(5) })
-      ).json();
-      expect((await post('confirm', 5, renewed)).status).toBe(201);
       expect(
-        (await post('verify', 0, { ...verification, ...renewed })).status,
+        (
+          await post('link', 0, {
+            personId,
+            guardianId: id(5),
+            guardianAgeBand: 'ADULT',
+          })
+        ).status,
       ).toBe(201);
       const repository = new PgIdentityRepository(pool);
       const membership = await repository.membership(id(2), f.congregation);

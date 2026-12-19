@@ -25,8 +25,7 @@ function fields(input: unknown, keys: string[]) {
       !value.trim() ||
       value.length > 120 ||
       /[\p{Cc}\p{Cf}]/u.test(value) ||
-      (key.endsWith('Id') && !uuidPattern.test(value)) ||
-      (key === 'method' && !['IN_PERSON', 'VERIFIED_RECORD'].includes(value))
+      (key.endsWith('Id') && !uuidPattern.test(value))
     )
       throw new BadRequestException();
   }
@@ -49,11 +48,11 @@ export class PrivacyService {
           AND i.state='pending' AND i.expires_at>now()) OR EXISTS(SELECT 1 FROM reservation_participation rp
           WHERE rp.reservation_id=r.id AND rp.account_id=p.account_id)) ORDER BY r.starts_at) AS schedule,
       ARRAY(SELECT json_build_object('grantId',g.id,'date',r.local_date,'hour',r.start_hour,'point',pt.name,
-        'companion',pp.display_name,'withdrawn',g.revoked_at IS NOT NULL,'ended',r.ends_at<=now() OR r.cancelled_at IS NOT NULL)
-        FROM participation_grant g JOIN reservation r ON r.id=g.reservation_id
-        JOIN preaching_point pt ON pt.id=r.point_id LEFT JOIN publisher_profile pp
-        ON pp.account_id=g.companion_id AND pp.congregation_id=r.congregation_id
-        WHERE l.verified_at IS NOT NULL AND g.link_id=l.id AND r.congregation_id=l.congregation_id ORDER BY g.granted_at DESC) AS grants
+        'standing',g.reservation_id IS NULL,'reference',right(g.companion_id::text,8),'companion',pp.display_name,'withdrawn',g.revoked_at IS NOT NULL,'ended',r.ends_at<=now() OR r.cancelled_at IS NOT NULL)
+        FROM participation_grant g LEFT JOIN reservation r ON r.id=g.reservation_id
+        LEFT JOIN preaching_point pt ON pt.id=r.point_id LEFT JOIN publisher_profile pp
+        ON pp.account_id=g.companion_id AND pp.congregation_id=l.congregation_id
+        WHERE l.verified_at IS NOT NULL AND g.link_id=l.id AND (g.reservation_id IS NULL OR r.congregation_id=l.congregation_id) ORDER BY g.granted_at DESC) AS grants
       FROM guardian_link l JOIN congregation c ON c.id=l.congregation_id JOIN privacy_person p ON p.id=l.person_id
       LEFT JOIN publisher_profile pr ON pr.account_id=p.account_id AND pr.congregation_id=l.congregation_id
       WHERE l.guardian_id=$1 AND l.revoked_at IS NULL ORDER BY c.name,l.id`,
@@ -132,7 +131,7 @@ export class PrivacyService {
       }
       if (
         !admin &&
-        !['confirm', 'revoke', 'grant', 'withdraw', 'options'].includes(action)
+        !['revoke', 'authorize', 'withdraw', 'companion'].includes(action)
       )
         throw new ForbiddenException();
       await client.query('SELECT id FROM congregation WHERE id=$1 FOR UPDATE', [
@@ -170,36 +169,9 @@ export class PrivacyService {
       const child = action === 'dependent';
       const adult =
         (input as { ageBand?: unknown } | null)?.ageBand === 'ADULT';
-      const body = fields(input, [
-        child ? 'name' : 'accountId',
-        'ageBand',
-        'method',
-        ...(adult ? [] : ['majorityMonth']),
-      ]);
-      if (
-        child
-          ? body.ageBand !== 'UNDER_12'
-          : !['12_15', '16_17', 'ADULT'].includes(body.ageBand!)
-      )
+      const body = fields(input, [child ? 'name' : 'accountId', 'ageBand']);
+      if (body.ageBand !== 'MINOR' && (child || !adult))
         throw new BadRequestException();
-      if (!adult) {
-        const month = body.majorityMonth!;
-        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))
-          throw new BadRequestException();
-        const today = new Date();
-        const delta =
-          (Number(month.slice(0, 4)) - today.getUTCFullYear()) * 12 +
-          Number(month.slice(5)) -
-          today.getUTCMonth() -
-          1;
-        const [min, max] = child
-          ? [72, 216]
-          : body.ageBand === '12_15'
-            ? [24, 72]
-            : [0, 24];
-        if (delta < min! || delta > max!)
-          throw new BadRequestException('Mês incompatível com a faixa etária.');
-      }
       if (!child) {
         const target = await client.query(
           `SELECT a.id FROM identity_account a JOIN membership m ON m.account_id=a.id
@@ -213,17 +185,15 @@ export class PrivacyService {
       }
       const id = randomUUID();
       await client.query(
-        `INSERT INTO privacy_person(id,account_id,congregation_id,dependent_name,age_band,majority_month,verified_by,method)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        `INSERT INTO privacy_person(id,account_id,congregation_id,dependent_name,age_band,verified_by)
+        VALUES ($1,$2,$3,$4,$5,$6)`,
         [
           id,
           body.accountId ?? null,
           child ? congregation : null,
           body.name?.trim() ?? null,
           body.ageBand,
-          body.majorityMonth ?? null,
           actor,
-          body.method,
         ],
       );
       if (!child && !adult) {
@@ -249,11 +219,28 @@ export class PrivacyService {
       }
       return { personId: id };
     }
+    // The administrator attests to both adulthood and representation in one action.
+    async function verifyGuardian(guardianId: string, ageBand: string) {
+      if (!admin || guardianId === actor || ageBand !== 'ADULT')
+        throw new ForbiddenException();
+      const guardian = await client.query(
+        'SELECT id FROM identity_account WHERE id=$1 AND email_verified FOR UPDATE',
+        [guardianId],
+      );
+      if (!guardian.rowCount) throw new NotFoundException();
+      await client.query(
+        `INSERT INTO privacy_person(id,account_id,age_band,verified_by)
+        VALUES ($1,$2,'ADULT',$3) ON CONFLICT(account_id) DO NOTHING`,
+        [randomUUID(), guardianId, actor],
+      );
+      await requireAdult(client, guardianId, congregation);
+    }
     if (action === 'link') {
-      const body = fields(input, ['personId', 'guardianId']);
+      const body = fields(input, ['personId', 'guardianId', 'guardianAgeBand']);
+      await verifyGuardian(body.guardianId!, body.guardianAgeBand!);
       const created = await client.query(
-        `INSERT INTO guardian_link(id,person_id,congregation_id,guardian_id,requested_by)
-        SELECT $1,p.id,$2,a.id,$3 FROM privacy_person p JOIN identity_account a ON a.id=$4 AND a.email_verified
+        `INSERT INTO guardian_link(id,person_id,congregation_id,guardian_id,requested_by,verified_at,verified_by)
+        SELECT $1,p.id,$2,a.id,$3,now(),$3 FROM privacy_person p JOIN identity_account a ON a.id=$4 AND a.email_verified
         WHERE p.id=$5 AND p.age_band<>'ADULT' AND p.account_id IS DISTINCT FROM a.id
         AND (p.congregation_id=$2 OR EXISTS(SELECT 1 FROM membership WHERE congregation_id=$2 AND account_id=p.account_id AND status='ACTIVE'))
         AND NOT EXISTS(SELECT 1 FROM privacy_person WHERE account_id=a.id AND age_band<>'ADULT') RETURNING id`,
@@ -264,14 +251,12 @@ export class PrivacyService {
     }
     const extra =
       action === 'verify'
-        ? ['method', 'guardianAgeBand']
-        : action === 'grant'
-          ? ['reservationId', 'companionId']
+        ? ['guardianAgeBand']
+        : action === 'authorize' || action === 'companion'
+          ? ['companionId']
           : action === 'withdraw'
             ? ['grantId']
-            : action === 'options'
-              ? ['reservationId']
-              : [];
+            : [];
     const data = fields(input, ['linkId', ...extra]);
     const link = (
       await client.query(
@@ -292,71 +277,33 @@ export class PrivacyService {
       );
       await suspendUncovered(client, congregation);
     } else if (action === 'verify') {
-      if (data.guardianAgeBand !== 'ADULT') throw new BadRequestException();
-      if (
-        !admin ||
-        actor === link.guardian_id ||
-        !link.confirmed_at ||
-        link.verified_at
-      )
-        throw new ForbiddenException();
-      const guardian = await client.query(
-        'SELECT id FROM identity_account WHERE id=$1 AND email_verified FOR UPDATE',
-        [link.guardian_id],
-      );
-      if (!guardian.rowCount) throw new ForbiddenException();
+      if (link.verified_at) throw new ConflictException();
+      await verifyGuardian(link.guardian_id, data.guardianAgeBand!);
       await client.query(
-        `INSERT INTO privacy_person(id,account_id,age_band,verified_by,method) VALUES($1,$2,'ADULT',$3,$4) ON CONFLICT(account_id) DO NOTHING`,
-        [randomUUID(), link.guardian_id, actor, data.method],
+        'UPDATE guardian_link SET verified_at=now(),verified_by=$2 WHERE id=$1',
+        [link.id, actor],
       );
-      await requireAdult(client, link.guardian_id, congregation);
-      await client.query(
-        'UPDATE guardian_link SET verified_at=now(),verified_by=$2,method=$3 WHERE id=$1',
-        [link.id, actor, data.method],
-      );
-    } else if (link.guardian_id !== actor) throw new ForbiddenException();
-    else if (action === 'confirm') {
-      await client.query(
-        'UPDATE guardian_link SET confirmed_at=coalesce(confirmed_at,now()) WHERE id=$1',
-        [link.id],
-      );
-    } else if (!link.verified_at) throw new ForbiddenException();
-    else if (action === 'options') {
-      const { rows } = await client.query(
+    } else if (link.guardian_id !== actor || !link.verified_at)
+      throw new ForbiddenException();
+    else if (action === 'companion' || action === 'authorize') {
+      const candidate = await client.query(
         `
-        SELECT r.local_date AS date,r.start_hour AS hour,r.duration,pt.name AS point,m.account_id AS id,
-          pp.display_name AS name,coalesce(rp.position,1) AS position
-        FROM reservation r JOIN preaching_point pt ON pt.id=r.point_id
-        JOIN membership m ON m.congregation_id=r.congregation_id AND m.status='ACTIVE'
-        JOIN privacy_person p ON p.account_id=m.account_id AND p.age_band='ADULT'
+        SELECT pp.display_name FROM membership m
         JOIN identity_account a ON a.id=m.account_id AND a.email_verified
-        LEFT JOIN publisher_profile pp ON pp.account_id=m.account_id AND pp.congregation_id=r.congregation_id
-        LEFT JOIN reservation_participation rp ON rp.reservation_id=r.id AND rp.account_id=m.account_id
-        WHERE r.id=$1 AND r.congregation_id=$2 AND r.cancelled_at IS NULL AND r.ends_at>now()
-        AND (r.responsible_account_id=m.account_id OR rp.account_id IS NOT NULL) ORDER BY position`,
-        [data.reservationId, congregation],
+        JOIN privacy_person p ON p.account_id=a.id AND p.age_band='ADULT'
+        LEFT JOIN publisher_profile pp ON pp.account_id=a.id AND pp.congregation_id=m.congregation_id
+        WHERE m.account_id=$1 AND m.congregation_id=$2 AND m.status='ACTIVE' FOR SHARE OF m,a`,
+        [data.companionId, congregation],
       );
-      if (!rows.length) throw new NotFoundException();
-      return rows.map((row) => ({ ...row, name: shortName(row.name) }));
-    } else if (action === 'grant') {
-      const result = await client.query(
-        `INSERT INTO participation_grant(id,link_id,companion_id,reservation_id)
-        SELECT $1,$2,m.account_id,r.id FROM reservation r JOIN membership m ON m.congregation_id=r.congregation_id
-        JOIN privacy_person p ON p.account_id=m.account_id AND p.age_band='ADULT'
-        JOIN identity_account a ON a.id=m.account_id AND a.email_verified
-        WHERE r.id=$3 AND r.congregation_id=$4 AND r.cancelled_at IS NULL AND r.ends_at>now()
-          AND m.account_id=$5 AND m.status='ACTIVE' AND (r.responsible_account_id=m.account_id OR EXISTS
-            (SELECT 1 FROM reservation_participation WHERE reservation_id=r.id AND account_id=m.account_id)) RETURNING id`,
-        [
-          randomUUID(),
-          link.id,
-          data.reservationId,
-          congregation,
-          data.companionId,
-        ],
+      if (!candidate.rowCount) throw new NotFoundException();
+      if (action === 'companion')
+        return { name: shortName(candidate.rows[0].display_name) };
+      const grantId = randomUUID();
+      await client.query(
+        'INSERT INTO participation_grant(id,link_id,companion_id) VALUES ($1,$2,$3)',
+        [grantId, link.id, data.companionId],
       );
-      if (!result.rowCount) throw new ForbiddenException();
-      return { grantId: result.rows[0].id };
+      return { grantId };
     } else if (action === 'withdraw') {
       const grant = await client.query(
         'UPDATE participation_grant SET revoked_at=now() WHERE link_id=$1 AND id=$2 AND revoked_at IS NULL RETURNING reservation_id',

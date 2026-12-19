@@ -54,7 +54,7 @@ export async function hasCoverage(
     JOIN guardian_link l ON l.id=g.link_id
     JOIN identity_account guardian ON guardian.id=l.guardian_id AND guardian.email_verified
     JOIN privacy_person p ON p.id=l.person_id
-    JOIN reservation r ON r.id=g.reservation_id AND r.congregation_id=l.congregation_id
+    JOIN reservation r ON (g.reservation_id IS NULL OR r.id=g.reservation_id) AND r.congregation_id=l.congregation_id
     JOIN membership m ON m.account_id=g.companion_id AND m.congregation_id=l.congregation_id
     JOIN identity_account a ON a.id=m.account_id AND a.email_verified
     JOIN privacy_person adult ON adult.account_id=a.id AND adult.age_band='ADULT'
