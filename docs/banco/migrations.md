@@ -10,6 +10,15 @@ A política obrigatória está no [AGENTS.md](../../AGENTS.md).
 
 ## Incrementos recentes
 
+`20261218000100_simplify_guardians` unifica os menores em `MINOR`. A presença
+da conta distingue o perfil com login do dependente sem login. Preserva o
+mês e o método antigos, dispensa nova coleta e mantém os vínculos pendentes.
+Em `participation_grant`, somente novas autorizações explícitas sem
+`reservation_id` valem para todas as reservas. O índice parcial impede
+duplicidade vigente por vínculo e acompanhante. Aplicar com escritas pausadas,
+atualizar API e interface juntas e conferir o teste de privacidade antes de
+reabrir. A API anterior não reconhece as novas autorizações.
+
 `20261217000200_privacy_access` cria `privacy_person`, `guardian_link` e
 `participation_grant` com chaves estrangeiras, verificações de faixa e índices
 parciais para vínculos e autorizações vigentes. Marca somente contas já existentes
