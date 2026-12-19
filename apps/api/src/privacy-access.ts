@@ -48,6 +48,7 @@ export async function hasCoverage(
   client: PoolClient,
   account: string,
   reservation: string,
+  dependent = false,
 ) {
   const result = await client.query(
     `SELECT 1 FROM participation_grant g
@@ -58,7 +59,7 @@ export async function hasCoverage(
     JOIN membership m ON m.account_id=g.companion_id AND m.congregation_id=l.congregation_id
     JOIN identity_account a ON a.id=m.account_id AND a.email_verified
     JOIN privacy_person adult ON adult.account_id=a.id AND adult.age_band='ADULT'
-    WHERE p.account_id=$1 AND r.id=$2 AND m.status='ACTIVE' AND r.cancelled_at IS NULL
+    WHERE ${dependent ? 'p.id' : 'p.account_id'}=$1 AND r.id=$2 AND m.status='ACTIVE' AND r.cancelled_at IS NULL
       AND g.revoked_at IS NULL AND l.verified_at IS NOT NULL AND l.revoked_at IS NULL
       AND (r.responsible_account_id=g.companion_id OR EXISTS
         (SELECT 1 FROM reservation_participation rp WHERE rp.reservation_id=r.id AND rp.account_id=g.companion_id))`,
@@ -76,22 +77,30 @@ export async function suspendUncovered(
     await client.query(
       `SELECT rp.account_id,r.id,r.responsible_account_id,p.id AS person_id
     FROM reservation_participation rp JOIN reservation r ON r.id=rp.reservation_id
-    JOIN privacy_person p ON p.account_id=rp.account_id AND p.age_band<>'ADULT'
+    JOIN privacy_person p ON (p.account_id=rp.account_id OR p.id=rp.dependent_id) AND p.age_band<>'ADULT'
     WHERE r.congregation_id=$1 AND r.cancelled_at IS NULL AND r.ends_at>now()
     AND ($2::uuid IS NULL OR r.id=$2)`,
       [congregation, reservation ?? null],
     )
   ).rows;
   for (const row of rows) {
-    if (await hasCoverage(client, row.account_id, row.id)) continue;
+    if (
+      await hasCoverage(
+        client,
+        row.account_id ?? row.person_id,
+        row.id,
+        !row.account_id,
+      )
+    )
+      continue;
     const removed = await client.query(
-      'DELETE FROM reservation_participation WHERE reservation_id=$1 AND account_id=$2 RETURNING joined_at',
-      [row.id, row.account_id],
+      'DELETE FROM reservation_participation WHERE reservation_id=$1 AND (account_id=$2 OR dependent_id=$3) RETURNING joined_at',
+      [row.id, row.account_id, row.account_id ? null : row.person_id],
     );
     if (!removed.rowCount) continue;
     await client.query(
-      'UPDATE reservation_attendance SET ends_at=greatest(starts_at,now()) WHERE reservation_id=$1 AND account_id=$2 AND ends_at>now()',
-      [row.id, row.account_id],
+      'UPDATE reservation_attendance SET ends_at=greatest(starts_at,now()) WHERE reservation_id=$1 AND (account_id=$2 OR dependent_id=$3) AND ends_at>now()',
+      [row.id, row.account_id, row.account_id ? null : row.person_id],
     );
     const guardians = (
       await client.query(
@@ -107,7 +116,7 @@ export async function suspendUncovered(
         ...guardians.map((g) => g.guardian_id),
         ...(await alertRecipients(client, congregation)),
       ],
-      `coverage:${row.id}:${row.account_id}:${removed.rows[0].joined_at.getTime()}`,
+      `coverage:${row.id}:${row.person_id}:${removed.rows[0].joined_at.getTime()}`,
       'Participação suspensa por falta de acompanhamento autorizado. Revise a designação.',
       new Date(),
       row.id,

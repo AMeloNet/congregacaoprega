@@ -34,6 +34,22 @@ export async function recordReservationEvent(
   );
 }
 
+export async function guardians(
+  client: PoolClient,
+  congregation: string,
+  ids: (string | null)[],
+) {
+  const persons = ids.filter(Boolean);
+  if (!persons.length) return [];
+  const result = await client.query(
+    `SELECT DISTINCT l.guardian_id FROM guardian_link l
+ JOIN identity_account a ON a.id=l.guardian_id AND a.email_verified
+ WHERE l.congregation_id=$1 AND l.person_id=ANY($2::uuid[]) AND l.verified_at IS NOT NULL AND l.revoked_at IS NULL`,
+    [congregation, persons],
+  );
+  return result.rows.map((row) => row.guardian_id as string);
+}
+
 export async function notice(
   client: PoolClient,
   congregationId: string,
@@ -53,7 +69,7 @@ export async function notice(
     if (r)
       message += ` ${r.local_date.split('-').reverse().join('/')} · ${String(r.start_hour).padStart(2, '0')}:00 · ${r.name}.`;
   }
-  for (const account of new Set(recipients))
+  for (const account of new Set(recipients.filter(Boolean)))
     await client.query(
       'INSERT INTO schedule_notice (id,congregation_id,recipient_account_id,event_key,message,created_at,next_attempt_at) VALUES ($1,$2,$3,$4,$5,$6,$6) ON CONFLICT (event_key,recipient_account_id) DO NOTHING',
       [randomUUID(), congregationId, account, eventKey, message, now],
@@ -82,7 +98,13 @@ export async function expireInvitations(
     await notice(
       client,
       r.congregation_id,
-      [r.responsible_account_id, invitation.recipient_account_id],
+      [
+        r.responsible_account_id,
+        invitation.recipient_account_id,
+        ...(await guardians(client, r.congregation_id, [
+          invitation.dependent_id,
+        ])),
+      ],
       `invitation-expired:${invitation.id}`,
       'Um convite expirou. A posição foi liberada.',
       now,
@@ -97,8 +119,8 @@ export async function groupPositions(
 ) {
   return (
     await client.query(
-      `SELECT account_id,position,'confirmed' AS kind FROM reservation_participation WHERE reservation_id=$1
-    UNION ALL SELECT recipient_account_id,position,'pending' FROM reservation_invitation WHERE reservation_id=$1 AND state='pending' AND expires_at>$2`,
+      `SELECT account_id,dependent_id,position,'confirmed' AS kind FROM reservation_participation WHERE reservation_id=$1
+    UNION ALL SELECT recipient_account_id,dependent_id,position,'pending' FROM reservation_invitation WHERE reservation_id=$1 AND state='pending' AND expires_at>$2`,
       [reservationId, now],
     )
   ).rows;

@@ -121,7 +121,7 @@ export class ScheduleAlertsService {
         );
         const due = (
           await client.query(
-            `SELECT r.id,(SELECT count(DISTINCT a.account_id)::int FROM reservation_attendance a WHERE a.reservation_id=r.id AND a.starts_at<=r.starts_at AND a.ends_at>r.starts_at) AS confirmed FROM reservation r WHERE r.congregation_id=$1 AND r.starts_at<=$2 AND r.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM reservation_alert alert WHERE alert.reservation_id=r.id)`,
+            `SELECT r.id,(SELECT count(DISTINCT (a.account_id,a.dependent_id))::int FROM reservation_attendance a WHERE a.reservation_id=r.id AND a.starts_at<=r.starts_at AND a.ends_at>r.starts_at) AS confirmed FROM reservation r WHERE r.congregation_id=$1 AND r.starts_at<=$2 AND r.cancelled_at IS NULL AND NOT EXISTS(SELECT 1 FROM reservation_alert alert WHERE alert.reservation_id=r.id)`,
             [congregation.congregation_id, this.now()],
           )
         ).rows;

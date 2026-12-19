@@ -26,6 +26,7 @@ import {
   alertRecipients,
   expireInvitations,
   groupPositions,
+  guardians,
   notice,
   recordReservationEvent,
 } from './reservation-groups.js';
@@ -53,7 +54,9 @@ export function reservationRevision(
           (a, b) =>
             a.position - b.position ||
             a.kind.localeCompare(b.kind) ||
-            a.account_id.localeCompare(b.account_id),
+            (a.account_id ?? a.dependent_id).localeCompare(
+              b.account_id ?? b.dependent_id,
+            ),
         ),
       ]),
     )
@@ -92,7 +95,7 @@ export class ReservationAdministrationService {
       const positions = await groupPositions(client, reservationId, this.now());
       const participants = (
         await client.query(
-          `SELECT roster.account_id AS "accountId",roster.position,p.display_name AS name,coalesce(pp.age_band='ADULT',a.legacy_access AND $3) AS adult FROM (SELECT responsible_account_id AS account_id,1 AS position FROM reservation WHERE id=$1 UNION ALL SELECT account_id,position FROM reservation_participation WHERE reservation_id=$1) roster JOIN identity_account a ON a.id=roster.account_id LEFT JOIN privacy_person pp ON pp.account_id=a.id LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$2 ORDER BY roster.position`,
+          `SELECT roster.account_id AS "accountId",roster.position,coalesce(p.display_name,d.dependent_name) AS name,coalesce(pp.age_band='ADULT',a.legacy_access AND $3) AS adult FROM (SELECT responsible_account_id AS account_id,NULL::uuid AS dependent_id,1 AS position FROM reservation WHERE id=$1 UNION ALL SELECT account_id,dependent_id,position FROM reservation_participation WHERE reservation_id=$1) roster LEFT JOIN privacy_person d ON d.id=roster.dependent_id LEFT JOIN identity_account a ON a.id=roster.account_id LEFT JOIN privacy_person pp ON pp.account_id=a.id LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$2 ORDER BY roster.position`,
           [reservationId, congregationId, legacyAccessEnabled()],
         )
       ).rows;
@@ -190,7 +193,7 @@ export class ReservationAdministrationService {
         ...new Set([
           preliminary.responsible_account_id,
           ...before
-            .filter((p) => p.kind === 'confirmed')
+            .filter((p) => p.kind === 'confirmed' && p.account_id)
             .map((p) => p.account_id),
           ...(body.accountId ? [body.accountId] : []),
         ]),
@@ -236,7 +239,10 @@ export class ReservationAdministrationService {
         body.revision !== reservationRevision(r, positions) ||
         r.responsible_account_id !== preliminary.responsible_account_id ||
         positions.some(
-          (p) => p.kind === 'confirmed' && !accounts.includes(p.account_id),
+          (p) =>
+            p.kind === 'confirmed' &&
+            p.account_id &&
+            !accounts.includes(p.account_id),
         )
       )
         throw unavailable('a reserva mudou. Recarregue antes de ajustar.');
@@ -355,6 +361,11 @@ export class ReservationAdministrationService {
       const recipients = [
         r.responsible_account_id,
         ...positions.map((p) => p.account_id),
+        ...(await guardians(
+          client,
+          congregationId,
+          positions.map((p) => p.dependent_id),
+        )),
         ...(body.accountId ? [body.accountId] : []),
         ...(await alertRecipients(client, congregationId)),
       ];

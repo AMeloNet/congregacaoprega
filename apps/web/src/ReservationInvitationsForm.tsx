@@ -18,6 +18,7 @@ export function ReservationInvitationsForm({
   invitations: ManagedReservationInvitation[];
   onSaved: () => void;
 }) {
+  const [child, setChild] = useState(false);
   const [email, setEmail] = useState(''),
     [key, setKey] = useState(() => crypto.randomUUID()),
     [error, setError] = useState(''),
@@ -56,7 +57,7 @@ export function ReservationInvitationsForm({
     event.preventDefault();
     void act(`reservations/${reservationId}/invitations`, {
       requestKey: key,
-      recipientEmail: email,
+      ...(child ? { dependentId: email.trim() } : { recipientEmail: email }),
     });
   }
   return (
@@ -65,11 +66,26 @@ export function ReservationInvitationsForm({
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
       <form onSubmit={send}>
+        <label>
+          <input
+            type="checkbox"
+            disabled={busy}
+            checked={child}
+            onChange={(e) => {
+              setChild(e.target.checked);
+              setEmail('');
+              setKey(crypto.randomUUID());
+            }}
+          />{' '}
+          Convidar dependente sem login
+        </label>
         <label htmlFor={`invite-${reservationId}`}>
-          E-mail do publicador desta congregação
+          {child
+            ? 'Código do dependente fornecido pelo responsável legal'
+            : 'E-mail do publicador desta congregação'}
         </label>
         <input
-          type="email"
+          type={child ? 'text' : 'email'}
           id={`invite-${reservationId}`}
           required
           value={email}
@@ -80,13 +96,13 @@ export function ReservationInvitationsForm({
           }}
         />
         <button className="button outline" disabled={busy}>
-          Convidar publicador
+          {child ? 'Enviar convite ao responsável' : 'Convidar publicador'}
         </button>
       </form>
       {invitations.map((i) => (
         <div key={i.id}>
           <p>
-            {i.recipientEmail} ·{' '}
+            {i.recipientEmail || 'Convite privado'} ·{' '}
             {i.state === 'pending'
               ? 'Pendente'
               : i.state === 'expired'

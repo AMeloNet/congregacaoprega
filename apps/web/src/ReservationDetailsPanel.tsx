@@ -110,7 +110,7 @@ export function ReservationDetailsPanel({
             !data?.participants.some((current) => current.accountId === p.id),
         )
       : (data?.participants ?? [])
-          .filter((p) => p.position !== 1)
+          .filter((p) => p.position !== 1 && p.accountId)
           .map((p) => ({
             id: p.accountId,
             displayName: p.name,
@@ -138,6 +138,21 @@ export function ReservationDetailsPanel({
           <h3>
             {data.date.split('-').reverse().join('/')} · {data.pointName}
           </h3>
+          {!data.cancelledAt && (
+            <details>
+              <summary>Código da reserva</summary>
+              <p>
+                Para uma vaga aberta, compartilhe em particular com o
+                responsável legal.
+              </p>
+              <input
+                aria-label="Código da reserva"
+                readOnly
+                value={reservationId}
+                onFocus={(e) => e.currentTarget.select()}
+              />
+            </details>
+          )}
           <PointPhoto context={context} pointId={data.pointId} />
           {data.cancelledAt && <p>Reserva cancelada.</p>}
           <ul>
@@ -257,6 +272,7 @@ export function ReservationDetailsPanel({
                         'admin-removed':
                           'Participante retirado pelo administrador',
                         'responsible-changed': 'Responsável alterado',
+                        joined: 'Participação confirmada',
                         'participant-left': 'Desistência',
                         cancelled: 'Cancelamento',
                         'third-position': 'Terceira vaga alterada',

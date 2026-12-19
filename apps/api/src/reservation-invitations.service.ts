@@ -18,6 +18,7 @@ import {
 import {
   expireInvitations,
   groupPositions,
+  guardians,
   notice,
   recordReservationEvent,
 } from './reservation-groups.js';
@@ -34,44 +35,77 @@ export class ReservationInvitationsService {
     reservationId: string,
     input: unknown,
   ) {
-    const body = input as { requestKey: string; recipientEmail: string };
+    const body = input as {
+      requestKey: string;
+      recipientEmail: string;
+      dependentId?: string;
+    };
+    const dependent = body?.dependentId !== undefined;
     if (
       !uuidPattern.test(reservationId) ||
       !body ||
       typeof body !== 'object' ||
       Array.isArray(body) ||
       Object.keys(body).some(
-        (k) => !['requestKey', 'recipientEmail'].includes(k),
+        (k) =>
+          ![
+            'requestKey',
+            dependent ? 'dependentId' : 'recipientEmail',
+          ].includes(k),
       ) ||
       !uuidPattern.test(body.requestKey ?? '') ||
-      typeof body.recipientEmail !== 'string' ||
-      body.recipientEmail.length > 254 ||
-      !/^\S+@\S+\.\S+$/.test(body.recipientEmail.trim())
+      (dependent
+        ? typeof body.dependentId !== 'string' ||
+          !uuidPattern.test(body.dependentId)
+        : typeof body.recipientEmail !== 'string' ||
+          body.recipientEmail.length > 254 ||
+          !/^\S+@\S+\.\S+$/.test(body.recipientEmail.trim()))
     )
       throw new BadRequestException(
-        'Informe o e-mail do convidado e uma chave válida.',
+        dependent
+          ? 'Informe um código de dependente válido.'
+          : 'Informe o e-mail do convidado e uma chave válida.',
       );
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       const member = await reservationAccess(client, accountId, congregationId);
-      const target = (
-        await client.query(
-          "SELECT a.id FROM identity_account a JOIN membership m ON m.account_id=a.id WHERE lower(a.email)=lower($1) AND m.congregation_id=$2 AND m.status='ACTIVE' AND a.email_verified FOR SHARE OF a,m",
-          [body.recipientEmail.trim(), congregationId],
-        )
-      ).rows;
+      if (dependent) {
+        const reservation = await this.reservation(
+          client,
+          reservationId,
+          congregationId,
+        );
+        this.manager(
+          accountId,
+          member.role,
+          reservation.responsible_account_id,
+        );
+      }
+      const target = dependent
+        ? (
+            await client.query(
+              'SELECT id FROM privacy_person WHERE congregation_id=$1 AND id=$2 AND account_id IS NULL',
+              [congregationId, body.dependentId],
+            )
+          ).rows
+        : (
+            await client.query(
+              "SELECT a.id FROM identity_account a JOIN membership m ON m.account_id=a.id WHERE lower(a.email)=lower($1) AND m.congregation_id=$2 AND m.status='ACTIVE' AND a.email_verified FOR SHARE OF a,m",
+              [body.recipientEmail.trim(), congregationId],
+            )
+          ).rows;
       if (target.length !== 1)
         throw new NotFoundException(
-          'Publicador elegível não encontrado nesta congregação.',
+          dependent
+            ? 'Convite indisponível.'
+            : 'Publicador elegível não encontrado nesta congregação.',
         );
       const recipient = target[0].id;
-      const recipientAccess = await reservationAccess(
-        client,
-        recipient,
-        congregationId,
-      );
-      await lockReservationOwner(client, recipient);
+      const recipientAccess = dependent
+        ? null
+        : await reservationAccess(client, recipient, congregationId);
+      if (!dependent) await lockReservationOwner(client, recipient);
       const c = (
         await client.query(
           'SELECT timezone FROM congregation WHERE id=$1 FOR UPDATE',
@@ -80,6 +114,11 @@ export class ReservationInvitationsService {
       ).rows[0];
       const r = await this.reservation(client, reservationId, congregationId);
       this.manager(accountId, member.role, r.responsible_account_id);
+      const delegates = dependent
+        ? await guardians(client, congregationId, [recipient])
+        : [];
+      if (dependent && !delegates.length)
+        throw new NotFoundException('Convite indisponível.');
       const now = this.now();
       await this.editable(
         client,
@@ -97,7 +136,11 @@ export class ReservationInvitationsService {
         )
       ).rows[0];
       if (previous) {
-        if (previous.recipient_account_id !== recipient)
+        if (
+          (dependent
+            ? previous.dependent_id
+            : previous.recipient_account_id) !== recipient
+        )
           throw unavailable('chave já usada para outro convite.');
         await client.query('COMMIT');
         return {
@@ -110,7 +153,9 @@ export class ReservationInvitationsService {
       const positions = await groupPositions(client, reservationId, now);
       if (
         r.responsible_account_id === recipient ||
-        positions.some((p) => p.account_id === recipient)
+        positions.some(
+          (p) => (dependent ? p.dependent_id : p.account_id) === recipient,
+        )
       )
         throw unavailable(
           'publicador já participa ou tem convite pendente nesta designação.',
@@ -126,16 +171,17 @@ export class ReservationInvitationsService {
           new Date(r.ends_at),
         );
       await client.query(
-        'INSERT INTO reservation_invitation (id,reservation_id,recipient_account_id,created_by_account_id,request_key,position,expires_at,created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)',
+        'INSERT INTO reservation_invitation (id,reservation_id,recipient_account_id,created_by_account_id,request_key,position,expires_at,created_at,dependent_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)',
         [
           id,
           reservationId,
-          recipient,
+          dependent ? null : recipient,
           accountId,
           body.requestKey,
           position,
           expiresAt,
           now,
+          dependent ? recipient : null,
         ],
       );
       await recordReservationEvent(
@@ -144,24 +190,33 @@ export class ReservationInvitationsService {
         accountId,
         'invitation-created',
         {},
-        { id, recipient, position, expiresAt },
+        {
+          id,
+          recipient: dependent ? undefined : recipient,
+          position,
+          expiresAt,
+        },
       );
       await notice(
         client,
         congregationId,
-        [
-          recipient,
-          ...(recipientAccess.adult
-            ? []
-            : (
-                await client.query(
-                  `SELECT l.guardian_id FROM guardian_link l JOIN privacy_person p ON p.id=l.person_id WHERE p.account_id=$1 AND l.congregation_id=$2 AND l.verified_at IS NOT NULL AND l.revoked_at IS NULL`,
-                  [recipient, congregationId],
-                )
-              ).rows.map((row) => row.guardian_id)),
-        ],
+        dependent
+          ? delegates
+          : [
+              recipient,
+              ...(recipientAccess!.adult
+                ? []
+                : (
+                    await client.query(
+                      `SELECT l.guardian_id FROM guardian_link l JOIN privacy_person p ON p.id=l.person_id WHERE p.account_id=$1 AND l.congregation_id=$2 AND l.verified_at IS NOT NULL AND l.revoked_at IS NULL`,
+                      [recipient, congregationId],
+                    )
+                  ).rows.map((row) => row.guardian_id)),
+            ],
         `invitation:${id}`,
-        'Você recebeu um convite para uma designação. Consulte Convites e avisos.',
+        dependent
+          ? 'Há um convite para um dependente. Consulte Dependentes.'
+          : 'Você recebeu um convite para uma designação. Consulte Convites e avisos.',
         now,
         reservationId,
       );
@@ -199,13 +254,17 @@ export class ReservationInvitationsService {
         preliminary.recipient_account_id !== accountId
       )
         throw new ForbiddenException('Somente o destinatário pode responder.');
-      if (action === 'accept' || action === 'resend')
+      if (
+        !preliminary.dependent_id &&
+        (action === 'accept' || action === 'resend')
+      )
         await reservationAccess(
           client,
           preliminary.recipient_account_id,
           congregationId,
         );
-      await lockReservationOwner(client, preliminary.recipient_account_id);
+      if (!preliminary.dependent_id)
+        await lockReservationOwner(client, preliminary.recipient_account_id);
       const c = (
         await client.query(
           'SELECT timezone FROM congregation WHERE id=$1 FOR UPDATE',
@@ -234,6 +293,15 @@ export class ReservationInvitationsService {
           invitationId,
         ])
       ).rows[0];
+      const recipients = i.dependent_id
+        ? await guardians(client, congregationId, [i.dependent_id])
+        : [i.recipient_account_id];
+      if (action === 'resend' && !recipients.length)
+        throw unavailable('destinatário indisponível.');
+      const same = (p: { account_id: string; dependent_id: string }) =>
+        i.dependent_id
+          ? p.dependent_id === i.dependent_id
+          : p.account_id === i.recipient_account_id;
       if (action === 'resend' && i.replaced_by_id) {
         const replacement = (
           await client.query(
@@ -313,17 +381,13 @@ export class ReservationInvitationsService {
         if (
           positions.some(
             (p) =>
-              p.kind === 'confirmed' &&
-              (p.position === i.position ||
-                p.account_id === i.recipient_account_id),
+              p.kind === 'confirmed' && (p.position === i.position || same(p)),
           ) ||
           positions.some(
             (p) =>
               p.kind === 'pending' &&
-              ((p.position === i.position &&
-                p.account_id !== i.recipient_account_id) ||
-                (p.account_id === i.recipient_account_id &&
-                  i.state !== 'pending')),
+              ((p.position === i.position && !same(p)) ||
+                (same(p) && i.state !== 'pending')),
           )
         )
           throw unavailable('posição já ocupada ou novo convite existente.');
@@ -332,7 +396,7 @@ export class ReservationInvitationsService {
           [i.id, now],
         );
         await client.query(
-          'INSERT INTO reservation_invitation (id,reservation_id,recipient_account_id,created_by_account_id,request_key,position,expires_at,created_at) VALUES ($1,$2,$3,$4,$1,$5,$6,$7)',
+          'INSERT INTO reservation_invitation (id,reservation_id,recipient_account_id,created_by_account_id,request_key,position,expires_at,created_at,dependent_id) VALUES ($1,$2,$3,$4,$1,$5,$6,$7,$8)',
           [
             id,
             r.id,
@@ -341,6 +405,7 @@ export class ReservationInvitationsService {
             i.position,
             expiresAt,
             now,
+            i.dependent_id,
           ],
         );
         await client.query(
@@ -350,7 +415,7 @@ export class ReservationInvitationsService {
         await notice(
           client,
           congregationId,
-          [i.recipient_account_id],
+          recipients,
           `invitation:${id}`,
           'Seu convite foi reenviado com novo prazo. O convite anterior perdeu a validade.',
           now,
@@ -375,7 +440,7 @@ export class ReservationInvitationsService {
       await notice(
         client,
         congregationId,
-        [r.responsible_account_id, i.recipient_account_id],
+        [r.responsible_account_id, ...recipients],
         `invitation-${state}:${i.id}`,
         state === 'declined'
           ? 'Convite recusado. A posição foi liberada.'

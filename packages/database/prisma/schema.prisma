@@ -371,14 +371,17 @@ model Reservation {
 
 model ReservationParticipation {
   reservationId String @map("reservation_id") @db.Uuid
-  accountId String @map("account_id") @db.Uuid
+  accountId String? @map("account_id") @db.Uuid
   position Int
   joinedAt DateTime @default(now()) @map("joined_at") @db.Timestamptz(6)
   startsAt DateTime @map("starts_at") @db.Timestamptz(6)
   reservation Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  account IdentityAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
-  @@id([reservationId,accountId])
-  @@unique([reservationId,position], map: "reservation_participation_position_key")
+  account IdentityAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  dependentId String? @map("dependent_id") @db.Uuid
+  dependent PrivacyPerson? @relation(fields:[dependentId],references:[id],onDelete:Restrict)
+  @@unique([reservationId,accountId],map:"participation_account_key")
+  @@unique([reservationId,dependentId],map:"participation_dependent_key")
+  @@id([reservationId,position], map: "reservation_participation_position_key")
   @@index([accountId,startsAt], map: "reservation_participation_account_start_idx")
   @@map("reservation_participation")
 }
@@ -415,7 +418,7 @@ model ReservationHistory {
 model ReservationInvitation {
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid
-  recipientAccountId String @map("recipient_account_id") @db.Uuid
+  recipientAccountId String? @map("recipient_account_id") @db.Uuid
   createdByAccountId String @map("created_by_account_id") @db.Uuid
   requestKey String @map("request_key") @db.Uuid
   position Int
@@ -427,8 +430,11 @@ model ReservationInvitation {
   replacement ReservationInvitation? @relation("ReservationInvitationReplacement",fields:[replacedById],references:[id],onDelete:Restrict)
   replaces ReservationInvitation[] @relation("ReservationInvitationReplacement")
   reservation Reservation @relation(fields:[reservationId],references:[id],onDelete:Restrict)
-  recipient IdentityAccount @relation("ReservationInvitee",fields:[recipientAccountId],references:[id],onDelete:Restrict)
+  recipient IdentityAccount? @relation("ReservationInvitee",fields:[recipientAccountId],references:[id],onDelete:Restrict)
   creator IdentityAccount @relation("ReservationInviter",fields:[createdByAccountId],references:[id],onDelete:Restrict)
+  dependentId String? @map("dependent_id") @db.Uuid
+  dependent PrivacyPerson? @relation(fields:[dependentId],references:[id],onDelete:Restrict)
+  @@index([dependentId,expiresAt],map:"invitation_dependent_expiry")
   @@unique([reservationId,requestKey],map:"reservation_invitation_request_key")
   @@index([recipientAccountId,expiresAt],map:"reservation_invitation_recipient_idx")
   @@map("reservation_invitation")
@@ -437,11 +443,14 @@ model ReservationInvitation {
 model ReservationAttendance {
   id String @id @default(uuid()) @db.Uuid
   reservationId String @map("reservation_id") @db.Uuid
-  accountId String @map("account_id") @db.Uuid
+  accountId String? @map("account_id") @db.Uuid
   startsAt DateTime @map("starts_at") @db.Timestamptz(6)
   endsAt DateTime @map("ends_at") @db.Timestamptz(6)
   reservation Reservation @relation(fields:[reservationId],references:[id],onDelete:Restrict)
-  account IdentityAccount @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  account IdentityAccount? @relation(fields:[accountId],references:[id],onDelete:Restrict)
+  dependentId String? @map("dependent_id") @db.Uuid
+  dependent PrivacyPerson? @relation(fields:[dependentId],references:[id],onDelete:Restrict)
+  @@index([dependentId,startsAt,endsAt],map:"attendance_dependent_interval")
   @@index([accountId,startsAt,endsAt],map:"reservation_attendance_account_interval_idx")
   @@map("reservation_attendance")
 }
@@ -570,6 +579,9 @@ model PrivacyPerson {
   account IdentityAccount? @relation("PersonAccount",fields:[accountId],references:[id],onDelete:Restrict)
   congregation Congregation? @relation(fields:[congregationId],references:[id],onDelete:Restrict)
   verifier IdentityAccount @relation("AgeVerifier",fields:[verifiedBy],references:[id],onDelete:Restrict)
+  participations ReservationParticipation[]
+  invitations ReservationInvitation[]
+  attendance ReservationAttendance[]
   guardians GuardianLink[]
   @@map("privacy_person")
 }

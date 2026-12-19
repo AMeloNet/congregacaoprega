@@ -1,3 +1,4 @@
+import { dependentActions, dependentBooking } from './dependent-booking.js';
 import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
@@ -40,13 +41,14 @@ export class PrivacyService {
       SELECT l.id,l.congregation_id AS "groupId",c.name AS "groupName",l.confirmed_at,l.verified_at,
       CASE WHEN l.verified_at IS NOT NULL THEN coalesce(p.dependent_name,pr.display_name) END AS name,
       CASE WHEN l.verified_at IS NOT NULL THEN p.age_band END AS age_band,
-      ARRAY(SELECT json_build_object('id',r.id,'date',r.local_date,'hour',r.start_hour,'point',pt.name,
-        'confirmed',EXISTS(SELECT 1 FROM reservation_participation rp WHERE rp.reservation_id=r.id AND rp.account_id=p.account_id))
+      CASE WHEN l.verified_at IS NOT NULL AND p.account_id IS NULL THEN p.id END AS "dependentId",
+      ARRAY(SELECT json_build_object('invitationId',(SELECT i.id FROM reservation_invitation i WHERE i.reservation_id=r.id AND i.dependent_id=p.id AND i.state='pending' AND i.expires_at>now()),'duration',r.duration,'id',r.id,'date',r.local_date,'hour',r.start_hour,'point',pt.name,
+        'confirmed',EXISTS(SELECT 1 FROM reservation_participation rp WHERE rp.reservation_id=r.id AND (rp.account_id=p.account_id OR rp.dependent_id=p.id)))
         FROM reservation r JOIN preaching_point pt ON pt.id=r.point_id
         WHERE l.verified_at IS NOT NULL AND r.congregation_id=l.congregation_id AND r.cancelled_at IS NULL AND r.ends_at>now()
-        AND (EXISTS(SELECT 1 FROM reservation_invitation i WHERE i.reservation_id=r.id AND i.recipient_account_id=p.account_id
+        AND (EXISTS(SELECT 1 FROM reservation_invitation i WHERE i.reservation_id=r.id AND (i.recipient_account_id=p.account_id OR i.dependent_id=p.id)
           AND i.state='pending' AND i.expires_at>now()) OR EXISTS(SELECT 1 FROM reservation_participation rp
-          WHERE rp.reservation_id=r.id AND rp.account_id=p.account_id)) ORDER BY r.starts_at) AS schedule,
+          WHERE rp.reservation_id=r.id AND (rp.account_id=p.account_id OR rp.dependent_id=p.id))) ORDER BY r.starts_at) AS schedule,
       ARRAY(SELECT json_build_object('grantId',g.id,'date',r.local_date,'hour',r.start_hour,'point',pt.name,
         'standing',g.reservation_id IS NULL,'reference',right(g.companion_id::text,8),'companion',pp.display_name,'withdrawn',g.revoked_at IS NOT NULL,'ended',r.ends_at<=now() OR r.cancelled_at IS NOT NULL)
         FROM participation_grant g LEFT JOIN reservation r ON r.id=g.reservation_id
@@ -131,7 +133,13 @@ export class PrivacyService {
       }
       if (
         !admin &&
-        !['revoke', 'authorize', 'withdraw', 'companion'].includes(action)
+        ![
+          ...dependentActions,
+          'revoke',
+          'authorize',
+          'withdraw',
+          'companion',
+        ].includes(action)
       )
         throw new ForbiddenException();
       await client.query('SELECT id FROM congregation WHERE id=$1 FOR UPDATE', [
@@ -249,8 +257,13 @@ export class PrivacyService {
       if (!created.rowCount) throw new NotFoundException();
       return { linkId: created.rows[0].id };
     }
-    const extra =
-      action === 'verify'
+    const extra = dependentActions.includes(action)
+      ? [
+          action === 'accept' || action === 'decline'
+            ? 'invitationId'
+            : 'reservationId',
+        ]
+      : action === 'verify'
         ? ['guardianAgeBand']
         : action === 'authorize' || action === 'companion'
           ? ['companionId']
@@ -276,6 +289,11 @@ export class PrivacyService {
         [link.id],
       );
       await suspendUncovered(client, congregation);
+      await client.query(
+        `UPDATE reservation_invitation SET state='revoked',completed_at=now() WHERE dependent_id=$1 AND state='pending'
+      AND NOT EXISTS(SELECT 1 FROM guardian_link WHERE person_id=$1 AND congregation_id=$2 AND verified_at IS NOT NULL AND revoked_at IS NULL)`,
+        [link.person_id, congregation],
+      );
     } else if (action === 'verify') {
       if (link.verified_at) throw new ConflictException();
       await verifyGuardian(link.guardian_id, data.guardianAgeBand!);
@@ -285,6 +303,15 @@ export class PrivacyService {
       );
     } else if (link.guardian_id !== actor || !link.verified_at)
       throw new ForbiddenException();
+    else if (dependentActions.includes(action))
+      return dependentBooking(
+        client,
+        actor,
+        congregation,
+        link.person_id,
+        action,
+        data,
+      );
     else if (action === 'companion' || action === 'authorize') {
       const candidate = await client.query(
         `

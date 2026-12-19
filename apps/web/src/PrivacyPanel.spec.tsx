@@ -16,6 +16,8 @@ it('links a guardian in one step and manages standing companion authorization', 
     verified_at: false,
   };
   let granted = false;
+  let confirmed = false;
+  let pending = true;
   const calls: unknown[] = [];
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   vi.stubGlobal('fetch', async (path: string, options: RequestInit) => {
@@ -39,7 +41,18 @@ it('links a guardian in one step and manages standing companion authorization', 
               ? {
                   name: 'Dependente',
                   age_band: 'MINOR',
-                  schedule: [slot],
+                  dependentId: 'menor',
+                  schedule:
+                    pending || confirmed
+                      ? [
+                          {
+                            ...slot,
+                            duration: 1,
+                            confirmed,
+                            invitationId: pending ? 'convite' : null,
+                          },
+                        ]
+                      : [],
                   grants: granted
                     ? [
                         {
@@ -60,6 +73,13 @@ it('links a guardian in one step and manages standing companion authorization', 
     if (action === 'link') link.verified_at = true;
     if (action === 'companion') return Response.json({ name: 'Adulto A.' });
     if (action === 'authorize') granted = true;
+    if (action === 'accept') {
+      confirmed = true;
+      pending = false;
+    }
+    if (action === 'leave') confirmed = false;
+    if (action === 'preview') return Response.json({ ...slot, duration: 1 });
+    if (action === 'join') confirmed = true;
     if (action === 'withdraw') granted = false;
     return Response.json({});
   });
@@ -80,6 +100,13 @@ it('links a guardian in one step and manages standing companion authorization', 
     );
     await user.click(screen.getByText('Autorizar acompanhante'));
     await screen.findByText(/Todas as reservas/);
+    await user.click(await screen.findByText('Aceitar convite'));
+    await user.click(await screen.findByText('Retirar participação'));
+    await screen.findByText('Sem convites ou participações em aberto.');
+    await user.click(screen.getByText('Participar de uma vaga aberta'));
+    await user.type(screen.getByLabelText('Código da reserva'), 'reserva');
+    await user.click(screen.getByText('Revisar participação'));
+    await screen.findByText('Participação confirmada');
     await user.click(await screen.findByText('Retirar autorização'));
     await waitFor(() =>
       expect(screen.getByText('Nenhuma autorização registrada.')).toBeTruthy(),
@@ -94,6 +121,10 @@ it('links a guardian in one step and manages standing companion authorization', 
       ],
       [base + 'companion', { linkId, companionId }],
       [base + 'authorize', { linkId, companionId }],
+      [base + 'accept', { linkId, invitationId: 'convite' }],
+      [base + 'leave', { linkId, reservationId: 'reserva' }],
+      [base + 'preview', { linkId, reservationId: 'reserva' }],
+      [base + 'join', { linkId, reservationId: 'reserva' }],
       [base + 'withdraw', { linkId, grantId: 'autorizacao' }],
     ]);
   } finally {
