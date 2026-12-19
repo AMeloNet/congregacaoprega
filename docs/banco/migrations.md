@@ -10,6 +10,14 @@ A política obrigatória está no [AGENTS.md](../../AGENTS.md).
 
 ## Incrementos recentes
 
+`20261218000200_dependent_booking` permite que convites, participações e
+intervalos de presença identifiquem uma conta ou um dependente sem login.
+A chave primária de participação passa a ser reserva e posição, com unicidade
+por reserva e participante. Os registros de contas já existentes são preservados.
+Aplicar com escritas pausadas e atualizar API e interface antes de reabrir.
+A versão anterior pressupõe conta obrigatória. Conferir o [fluxo delegado](../requisitos/PRV-001.md#participação-de-crianças-sem-login)
+e a comparação do catálogo com o modelo Prisma.
+
 `20261218000100_simplify_guardians` unifica os menores em `MINOR`. A presença
 da conta distingue o perfil com login do dependente sem login. Preserva o
 mês e o método antigos, dispensa nova coleta e mantém os vínculos pendentes.

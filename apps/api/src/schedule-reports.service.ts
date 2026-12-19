@@ -83,14 +83,14 @@ export class ScheduleReportsService {
     SELECT r.id AS reservation_id,r.responsible_account_id AS account_id,1 AS position,'confirmed' AS status FROM reservation r WHERE r.congregation_id=$1 AND substring(r.local_date,1,7)=$2 AND r.cancelled_at IS NULL
     UNION ALL SELECT r.id,a.account_id,a.position,'confirmed' FROM reservation_participation a JOIN reservation r ON r.id=a.reservation_id WHERE r.congregation_id=$1 AND substring(r.local_date,1,7)=$2 AND r.cancelled_at IS NULL
     UNION ALL SELECT r.id,i.recipient_account_id,i.position,'pending' FROM reservation_invitation i JOIN reservation r ON r.id=i.reservation_id WHERE r.congregation_id=$1 AND substring(r.local_date,1,7)=$2 AND r.cancelled_at IS NULL AND i.state='pending' AND i.expires_at>$3
-   ) roster JOIN identity_account a ON a.id=roster.account_id LEFT JOIN privacy_person pp ON pp.account_id=a.id LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$1 ORDER BY roster.reservation_id,roster.position`,
+   ) roster LEFT JOIN identity_account a ON a.id=roster.account_id LEFT JOIN privacy_person pp ON pp.account_id=a.id LEFT JOIN publisher_profile p ON p.account_id=roster.account_id AND p.congregation_id=$1 ORDER BY roster.reservation_id,roster.position`,
         [congregationId, month, now, legacyAccessEnabled()],
       )
     ).rows;
     const missingNames = [
       ...new Set(
         roster
-          .filter((p) => !p.display_name)
+          .filter((p) => p.account_id && !p.display_name)
           .map((p) => p.account_id as string),
       ),
     ];

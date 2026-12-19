@@ -12,6 +12,7 @@ import {
   recordReservationEvent,
   expireInvitations,
   groupPositions,
+  guardians,
   notice,
 } from './reservation-groups.js';
 import {
@@ -124,6 +125,7 @@ export async function confirmParticipant(
   now: Date,
   invitation?: { id: string; position: number },
   administrative = false,
+  dependent = false,
 ) {
   const start = new Date(reservation.starts_at),
     end = new Date(reservation.ends_at),
@@ -142,14 +144,18 @@ export async function confirmParticipant(
   await expireInvitations(client, reservationId, now);
   const participants = (
     await client.query(
-      'SELECT account_id,position,starts_at FROM reservation_participation WHERE reservation_id=$1',
+      'SELECT account_id,dependent_id,position,starts_at FROM reservation_participation WHERE reservation_id=$1',
       [reservationId],
     )
   ).rows;
-  const existing = participants.find((p) => p.account_id === accountId);
-  if (reservation.responsible_account_id === accountId || existing) {
+  const subject = dependent ? 'dependent_id' : 'account_id';
+  const existing = participants.find((p) => p[subject] === accountId);
+  if (
+    (!dependent && reservation.responsible_account_id === accountId) ||
+    existing
+  ) {
     const ownerAttendance =
-      reservation.responsible_account_id === accountId
+      !dependent && reservation.responsible_account_id === accountId
         ? (
             await client.query(
               'SELECT starts_at FROM reservation_attendance WHERE reservation_id=$1 AND account_id=$2 AND ends_at>starts_at ORDER BY starts_at DESC LIMIT 1',
@@ -167,7 +173,7 @@ export async function confirmParticipant(
   const positions = await groupPositions(client, reservationId, now);
   if (
     !invitation &&
-    positions.some((p) => p.kind === 'pending' && p.account_id === accountId)
+    positions.some((p) => p.kind === 'pending' && p[subject] === accountId)
   )
     throw unavailable(
       'há um convite destinado a você; aceite ou recuse o convite.',
@@ -182,7 +188,7 @@ export async function confirmParticipant(
     positions.some(
       (p) =>
         p.position === position &&
-        (!invitation || p.kind === 'confirmed' || p.account_id !== accountId),
+        (!invitation || p.kind === 'confirmed' || p[subject] !== accountId),
     )
   )
     throw unavailable('não há posição aberta disponível.');
@@ -207,26 +213,35 @@ export async function confirmParticipant(
     effectiveStart,
     end,
     timezone,
+    null,
+    dependent,
   );
-  const participant = await privacyAccess(client, accountId, congregationId);
+  const participant = dependent
+    ? { adult: false }
+    : await privacyAccess(client, accountId, congregationId);
   if (
     !participant.adult &&
-    !(await hasCoverage(client, accountId, reservationId))
+    !(await hasCoverage(client, accountId, reservationId, dependent))
   )
     throw new ForbiddenException('Acompanhamento e autorização necessários.');
   await client.query(
-    'INSERT INTO reservation_participation (reservation_id,account_id,position,joined_at,starts_at) VALUES ($1,$2,$3,$4,$5)',
+    `INSERT INTO reservation_participation (reservation_id,${subject},position,joined_at,starts_at) VALUES ($1,$2,$3,$4,$5)`,
     [reservationId, accountId, position, now, effectiveStart],
   );
   const attendanceId = randomUUID();
   await client.query(
-    'INSERT INTO reservation_attendance (id,reservation_id,account_id,starts_at,ends_at) VALUES ($1,$2,$3,$4,$5)',
+    `INSERT INTO reservation_attendance (id,reservation_id,${subject},starts_at,ends_at) VALUES ($1,$2,$3,$4,$5)`,
     [attendanceId, reservationId, accountId, effectiveStart, end],
   );
   await notice(
     client,
     congregationId,
-    [reservation.responsible_account_id, accountId],
+    [
+      reservation.responsible_account_id,
+      ...(dependent
+        ? await guardians(client, congregationId, [accountId])
+        : [accountId]),
+    ],
     `participation:${attendanceId}`,
     'Participação confirmada na designação.',
     now,

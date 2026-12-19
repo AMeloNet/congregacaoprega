@@ -17,6 +17,7 @@ import {
 import {
   alertRecipients,
   notice,
+  guardians,
   recordReservationEvent,
 } from './reservation-groups.js';
 
@@ -194,13 +195,13 @@ export class ReservationChangesService {
           if (target.cancelled_at) continue;
           const participants = (
             await client.query(
-              'SELECT account_id,position FROM reservation_participation WHERE reservation_id=$1',
+              'SELECT account_id,dependent_id,position FROM reservation_participation WHERE reservation_id=$1',
               [target.id],
             )
           ).rows;
           const invites = (
             await client.query(
-              "UPDATE reservation_invitation SET state='cancelled',completed_at=$2 WHERE reservation_id=$1 AND state='pending' RETURNING id,recipient_account_id",
+              "UPDATE reservation_invitation SET state='cancelled',completed_at=$2 WHERE reservation_id=$1 AND state='pending' RETURNING id,recipient_account_id,dependent_id",
               [target.id, now],
             )
           ).rows;
@@ -223,7 +224,10 @@ export class ReservationChangesService {
             'cancelled',
             {
               responsibleAccountId: target.responsible_account_id,
-              participants,
+              participants: participants.map(({ account_id, position }) => ({
+                account_id,
+                position,
+              })),
               invitationIds: invites.map((i) => i.id),
             },
             {
@@ -239,6 +243,11 @@ export class ReservationChangesService {
               target.responsible_account_id,
               ...participants.map((p) => p.account_id),
               ...invites.map((i) => i.recipient_account_id),
+              ...(await guardians(
+                client,
+                congregationId,
+                [...participants, ...invites].map((p) => p.dependent_id),
+              )),
               ...administrators,
             ],
             `reservation-cancelled:${target.id}`,

@@ -22,6 +22,7 @@ import {
   alertRecipients,
   expireInvitations,
   groupPositions,
+  guardians,
   notice,
   recordReservationEvent,
 } from './reservation-groups.js';
@@ -68,7 +69,7 @@ export class ReservationEditService {
       if (!initial) throw new NotFoundException('Reserva não encontrada.');
       const accounts = (
         await client.query(
-          'SELECT responsible_account_id AS id FROM reservation WHERE id=$1 UNION SELECT account_id AS id FROM reservation_participation WHERE reservation_id=$1 ORDER BY id',
+          'SELECT responsible_account_id AS id FROM reservation WHERE id=$1 UNION SELECT account_id AS id FROM reservation_participation WHERE reservation_id=$1 AND account_id IS NOT NULL ORDER BY id',
           [reservationId],
         )
       ).rows.map((r) => r.id as string);
@@ -111,7 +112,7 @@ export class ReservationEditService {
       const roster = [
         r.responsible_account_id,
         ...positions
-          .filter((p) => p.kind === 'confirmed')
+          .filter((p) => p.kind === 'confirmed' && p.account_id)
           .map((p) => p.account_id),
       ];
       if (roster.some((id) => !accounts.includes(id)))
@@ -150,6 +151,17 @@ export class ReservationEditService {
         times,
         reservationId,
       );
+      for (const p of positions)
+        if (p.kind === 'confirmed' && p.dependent_id)
+          await assertParticipantAgenda(
+            client,
+            p.dependent_id,
+            times.start,
+            times.end,
+            c.timezone,
+            reservationId,
+            true,
+          );
       for (const id of roster) {
         await reservationAccess(client, id, congregationId);
         await assertParticipantAgenda(
@@ -214,6 +226,11 @@ export class ReservationEditService {
         [
           ...roster,
           ...positions.map((p) => p.account_id),
+          ...(await guardians(
+            client,
+            congregationId,
+            positions.map((p) => p.dependent_id),
+          )),
           ...(await alertRecipients(client, congregationId)),
         ],
         `edit:${congregationId}:${actor}:${body.requestKey}`,

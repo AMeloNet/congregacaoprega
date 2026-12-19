@@ -20,8 +20,14 @@ type Link = {
   guardian_id?: string;
   person_id?: string;
   groupId: string;
+  dependentId?: string | null;
   groupName: string;
-  schedule: (Slot & { id: string; confirmed: boolean })[];
+  schedule: (Slot & {
+    id: string;
+    confirmed: boolean;
+    invitationId?: string;
+    duration: number;
+  })[];
   grants: (Slot & {
     grantId: string;
     standing: boolean;
@@ -69,6 +75,22 @@ async function request(
         }
       : {},
   );
+  if (
+    !response.ok &&
+    data &&
+    ['join', 'accept', 'decline', 'leave', 'preview'].includes(
+      path.split('/').pop()!,
+    )
+  ) {
+    const error = await response.json().catch(() => null);
+    throw new Error(
+      error?.code === 'RESERVATION_UNAVAILABLE'
+        ? error.message
+        : response.status === 403
+          ? 'Confira o vínculo e se há um acompanhante autorizado confirmado.'
+          : 'Reserva ou convite indisponível. Confira o código e o acompanhante e atualize a lista.',
+    );
+  }
   if (!response.ok)
     throw new Error(
       response.status === 409
@@ -250,6 +272,164 @@ function Administration({
     </>
   );
 }
+function ChildParticipation({
+  link,
+  csrf,
+  save,
+}: {
+  link: Link;
+  csrf: string;
+  save: Save;
+}) {
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  async function preview(e: FormEvent<HTMLFormElement>) {
+    const body = {
+      linkId: link.id,
+      reservationId: values(e).reservationId!.trim(),
+    };
+    setLoading(true);
+    setError('');
+    try {
+      const details = await request(base(link.groupId) + 'preview', csrf, body);
+      if (
+        window.confirm(
+          'Confirmar a participação de ' +
+            link.name +
+            ' em ' +
+            slot(details) +
+            ' por ' +
+            details.duration +
+            'h?',
+        )
+      )
+        save('join', body, link.groupId);
+    } catch (err) {
+      setError(
+        err instanceof Error && !(err instanceof TypeError)
+          ? err.message
+          : 'Não foi possível consultar a reserva.',
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <>
+      <h4>Participação de {link.name}</h4>
+      <details>
+        <summary>Receber convites</summary>
+        <label>
+          Código do dependente
+          <input
+            readOnly
+            value={link.dependentId!}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+        </label>
+        <p>Compartilhe somente com quem vai enviar o convite na congregação.</p>
+      </details>
+      {!link.schedule.length && <p>Sem convites ou participações em aberto.</p>}
+      {link.schedule.map((s) => (
+        <article key={s.id}>
+          <strong>
+            {slot(s)} · {s.duration}h de duração
+          </strong>
+          {s.confirmed ? (
+            <>
+              <span>Participação confirmada</span>
+              <button
+                className="button outline"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Retirar ' +
+                        link.name +
+                        ' desta reserva e liberar a vaga?',
+                    )
+                  )
+                    save(
+                      'leave',
+                      { linkId: link.id, reservationId: s.id },
+                      link.groupId,
+                    );
+                }}
+              >
+                Retirar participação
+              </button>
+            </>
+          ) : (
+            s.invitationId && (
+              <>
+                <span>Convite pendente</span>
+                <button
+                  className="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Confirmar a participação de ' +
+                          link.name +
+                          ' em ' +
+                          slot(s) +
+                          '?',
+                      )
+                    )
+                      save(
+                        'accept',
+                        { linkId: link.id, invitationId: s.invitationId! },
+                        link.groupId,
+                      );
+                  }}
+                >
+                  Aceitar convite
+                </button>
+                <button
+                  className="button outline"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        'Recusar este convite para ' + link.name + '?',
+                      )
+                    )
+                      save(
+                        'decline',
+                        { linkId: link.id, invitationId: s.invitationId! },
+                        link.groupId,
+                      );
+                  }}
+                >
+                  Recusar convite
+                </button>
+              </>
+            )
+          )}
+        </article>
+      ))}
+      <details>
+        <summary>Participar de uma vaga aberta</summary>
+        <form onSubmit={preview}>
+          <label>
+            Código da reserva
+            <input
+              required
+              name="reservationId"
+              disabled={loading}
+              autoComplete="off"
+            />
+          </label>
+          <small>
+            Peça o código nos detalhes da reserva. É necessário um acompanhante
+            autorizado já confirmado.
+          </small>
+          <button className="button" disabled={loading}>
+            {loading ? 'Consultando…' : 'Revisar participação'}
+          </button>
+          {error && <p role="alert">{error}</p>}
+        </form>
+      </details>
+    </>
+  );
+}
 function Authorizations({
   link,
   csrf,
@@ -293,6 +473,9 @@ function Authorizations({
   }
   return (
     <>
+      {link.dependentId && (
+        <ChildParticipation link={link} csrf={csrf} save={save} />
+      )}
       <form onSubmit={authorize}>
         <label>
           Código da conta do acompanhante
@@ -313,12 +496,13 @@ function Authorizations({
         </button>
         {error && <p role="alert">{error}</p>}
       </form>
-      {link.schedule.map((s) => (
-        <p key={s.id}>
-          {s.confirmed ? 'Participação confirmada' : 'Convite pendente'} ·{' '}
-          {slot(s)}
-        </p>
-      ))}
+      {!link.dependentId &&
+        link.schedule.map((s) => (
+          <p key={s.id}>
+            {s.confirmed ? 'Participação confirmada' : 'Convite pendente'} ·{' '}
+            {slot(s)}
+          </p>
+        ))}
       <h4>Histórico de autorizações</h4>
       {!link.grants.length && <p>Nenhuma autorização registrada.</p>}
       {link.grants.map((g) => (
