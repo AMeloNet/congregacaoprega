@@ -345,7 +345,12 @@ export function ScheduleReportPanel({
               )}
             </div>
           </header>
-          <div className="report-table-wrap">
+          <div
+            className="report-table-wrap"
+            role="region"
+            aria-label="Tabela da programação; role horizontalmente para ver todas as colunas"
+            tabIndex={0}
+          >
             <table>
               <thead>
                 <tr>

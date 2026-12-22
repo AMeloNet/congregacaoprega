@@ -114,8 +114,50 @@ test('emits before printing and preserves the version when the print dialog is d
     },
   );
   await page.goto('/#relatorio?month=2026-10');
-  await page.getByRole('button', { name: 'Aparência' }).click();
+  await page.setViewportSize({ width: 320, height: 720 });
+  const reportRegion = page.getByRole('region', {
+    name: /Tabela da programação/,
+  });
+  await expect(reportRegion).toBeVisible();
+  await reportRegion.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect
+    .poll(() => reportRegion.evaluate((element) => element.scrollLeft))
+    .toBeGreaterThan(0);
+  const reportHeading = page.locator('.schedule-report .report-top .eyebrow');
+  const reportSheet = page.locator('.schedule-report');
+  async function checkHeadingContrast() {
+    const colors = await Promise.all([
+      reportHeading.evaluate((element) => getComputedStyle(element).color),
+      reportSheet.evaluate(
+        (element) => getComputedStyle(element).backgroundColor,
+      ),
+    ]);
+    const luminance = (color: string) => {
+      const channels = color
+        .match(/\d+/g)!
+        .slice(0, 3)
+        .map(Number)
+        .map((channel) => {
+          const value = channel / 255;
+          return value <= 0.04045
+            ? value / 12.92
+            : ((value + 0.055) / 1.055) ** 2.4;
+        });
+      return (
+        0.2126 * channels[0]! + 0.7152 * channels[1]! + 0.0722 * channels[2]!
+      );
+    };
+    const values = colors.map(luminance);
+    expect(
+      (Math.max(...values) + 0.05) / (Math.min(...values) + 0.05),
+    ).toBeGreaterThanOrEqual(4.5);
+  }
+  await checkHeadingContrast();
+  await page.getByRole('button', { name: 'Aparência', exact: true }).click();
   await page.getByRole('button', { name: 'Tema escuro' }).click();
+  await checkHeadingContrast();
+  await page.getByRole('button', { name: 'Aparência', exact: true }).click();
   await expect(
     page.getByText('PRÉVIA — NÃO FINALIZADA', { exact: true }),
   ).toBeVisible();
