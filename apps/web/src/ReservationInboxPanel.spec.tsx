@@ -45,6 +45,18 @@ describe('reservation inbox', () => {
               mailState: 'sent',
               deliveredAt: '2026-10-16T12:01:00Z',
             },
+            {
+              id: 'unread-one',
+              message: 'Aviso do primeiro ponto.',
+              readAt: null,
+              mailState: 'captured',
+            },
+            {
+              id: 'unread-two',
+              message: 'Aviso do segundo ponto.',
+              readAt: null,
+              mailState: 'captured',
+            },
           ],
         }),
       );
@@ -60,9 +72,14 @@ describe('reservation inbox', () => {
         }}
       />,
     );
-    await user.click(
-      await screen.findByRole('button', { name: 'Aceitar convite' }),
-    );
+    const accept = await screen.findByRole('button', {
+      name: 'Aceitar convite',
+    });
+    expect(accept).toHaveAccessibleDescription('10/11/2026 · Praça de teste');
+    const notices = screen.getAllByRole('button', { name: 'Marcar como lido' });
+    expect(notices[0]).toHaveAccessibleDescription('Aviso do primeiro ponto.');
+    expect(notices[1]).toHaveAccessibleDescription('Aviso do segundo ponto.');
+    await user.click(accept);
     expect(
       await screen.findByText(
         'Convite aceito. Convites conflitantes foram recusados automaticamente.',
@@ -78,7 +95,9 @@ describe('reservation inbox', () => {
     ).toBeInTheDocument();
     expect(await screen.findByText(/2 hora\(s\) · Aceito/)).toBeInTheDocument();
     expect(
-      screen.getByText('E-mail em captura de teste; sem entrega externa.'),
+      screen.getAllByText(
+        'E-mail em captura de teste; sem entrega externa.',
+      )[0],
     ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/congregations/test/reservation-invitations/invitation/accept',
