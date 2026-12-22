@@ -6,6 +6,7 @@
   --text-muted: #625b69;
   --border: #ddd9e2;
   --accent: #65439a;
+  --accent-text: #65439a;
   --accent-hover: #4f327b;
   --accent-soft: #eee8f6;
   --accent-on: #fff;
@@ -25,8 +26,9 @@
   font-synthesis: none;
 }
 :root[data-accent='orange'] {
-  --accent: #c85e00;
-  --accent-hover: #9e4900;
+  --accent: #a54800;
+  --accent-text: #a54800;
+  --accent-hover: #843a00;
   --accent-soft: #fff0e2;
   --sidebar: #55331d;
   --sidebar-hover: #754827;
@@ -34,6 +36,7 @@
 }
 :root[data-accent='blue'] {
   --accent: #356b9f;
+  --accent-text: #356b9f;
   --accent-hover: #28547e;
   --accent-soft: #e5eff8;
   --sidebar: #273d55;
@@ -42,6 +45,7 @@
 }
 :root[data-accent='green'] {
   --accent: #37745a;
+  --accent-text: #326a50;
   --accent-hover: #285940;
   --accent-soft: #e6f1e9;
   --sidebar: #173f35;
@@ -55,6 +59,24 @@
   --text: #f4eff7;
   --text-muted: #d2cad8;
   --border: #4b444f;
+  --accent-text: #d6bdf5;
+  --accent-soft: #3d314a;
+  --focus: #d6bdf5;
+}
+:root[data-theme='dark'][data-accent='orange'] {
+  --accent-text: #ffc48f;
+  --accent-soft: #4c3428;
+  --focus: #ffc48f;
+}
+:root[data-theme='dark'][data-accent='blue'] {
+  --accent-text: #add4ff;
+  --accent-soft: #293b4d;
+  --focus: #add4ff;
+}
+:root[data-theme='dark'][data-accent='green'] {
+  --accent-text: #a6e1bd;
+  --accent-soft: #293e33;
+  --focus: #a6e1bd;
 }
 * {
   box-sizing: border-box;
@@ -169,6 +191,10 @@ a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+textarea:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 3px;
 }
@@ -1192,7 +1218,7 @@ body {
 .text-button,
 .eyebrow,
 .breadcrumbs strong {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .appearance-control {
   position: relative;
@@ -2240,6 +2266,59 @@ details > summary {
   display: none;
 }
 
+@media screen {
+  .authenticated-shell .button,
+  .access-page .button,
+  .appearance-options button,
+  .desktop-menu-group a,
+  .desktop-menu-group button {
+    min-height: 44px;
+  }
+
+  .authenticated-shell .button,
+  .access-page .button,
+  .authenticated-shell .text-button,
+  .desktop-menu-group a,
+  .desktop-menu-group button {
+    font-size: 0.875rem;
+  }
+
+  .authenticated-shell .panel p,
+  .authenticated-shell .schedule-info p,
+  .authenticated-shell .field label,
+  .authenticated-shell .account-profile-form > label {
+    font-size: 0.875rem;
+  }
+
+  .authenticated-shell
+    :is(input:not([type='checkbox']):not([type='radio']), select, textarea),
+  .identity-bar select {
+    min-height: 44px;
+    max-width: 100%;
+    font-size: 1rem;
+  }
+
+  .authenticated-shell .field input[readonly] {
+    background: var(--surface-muted);
+    color: var(--text);
+  }
+
+  .identity-actions {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    background: var(--surface-muted);
+  }
+
+  .authenticated-shell
+    :is(.hero-panel, .detail-banner, .admin-overview, .report-top)
+    .eyebrow {
+    color: var(--sidebar-text);
+  }
+
+  .authenticated-shell .button.outline:hover:not(:disabled) {
+    background: var(--surface-muted);
+  }
+}
+
 @media (max-width: 959px) {
   .mobile-navigation {
     position: fixed;
@@ -2274,7 +2353,7 @@ details > summary {
   }
 
   .mobile-navigation a[aria-current='page'] {
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 700;
   }
 
