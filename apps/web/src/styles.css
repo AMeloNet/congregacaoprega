@@ -1,10 +1,10 @@
 :root {
-  --page-bg: #f5f7f3;
+  --page-bg: #f7f6f9;
   --surface: #fff;
-  --surface-muted: #edf2eb;
-  --text: #172f29;
-  --text-muted: #536b5a;
-  --border: #d7e2d8;
+  --surface-muted: #f0eef3;
+  --text: #25212b;
+  --text-muted: #625b69;
+  --border: #ddd9e2;
   --accent: #65439a;
   --accent-hover: #4f327b;
   --accent-soft: #eee8f6;
@@ -2159,7 +2159,7 @@ details > summary {
 
   .authenticated-shell .topbar {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.6rem;
     padding-inline: 0.8rem;
@@ -2235,7 +2235,67 @@ details > summary {
   }
 }
 
+/* Primary mobile destinations remain available while scrolling. */
+.mobile-navigation {
+  display: none;
+}
+
+@media (max-width: 959px) {
+  .mobile-navigation {
+    position: fixed;
+    z-index: 45;
+    inset: auto 0 0;
+    display: flex;
+    align-items: stretch;
+    padding: 0.35rem 0 max(0.35rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-muted);
+  }
+
+  .mobile-navigation a,
+  .authenticated-shell .mobile-navigation .menu-trigger {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-width: 0;
+    min-height: 52px;
+    padding: 0.2rem;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 0.7rem;
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none;
+  }
+
+  .mobile-navigation a[aria-current='page'] {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .authenticated-shell .mobile-navigation .menu-trigger span {
+    font-size: 1.25rem;
+    line-height: 20px;
+  }
+
+  .authenticated-shell .workspace {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+
+  .authenticated-shell .appearance-trigger,
+  .authenticated-shell .account-trigger {
+    width: 44px;
+    min-height: 44px;
+  }
+}
+
 @media print {
+  .mobile-navigation,
   .desktop-navigation,
   .account-trigger {
     display: none !important;
