@@ -81,12 +81,12 @@ export function ReservationInboxPanel({
     <section aria-label="Convites e avisos reais">
       {error && <p role="alert">{error}</p>}
       {message && <p role="status">{message}</p>}
-      {!data && !error && <p>Carregando convites e avisos…</p>}
+      {!data && !error && <p role="status">Carregando convites e avisos…</p>}
       <h2>Seus convites</h2>
       {data?.invitations.length === 0 && <p>Nenhum convite recebido.</p>}
       {data?.invitations.map((i) => (
         <article className="panel" key={i.id}>
-          <h3>
+          <h3 id={`invitation-heading-${i.id}`}>
             {i.date.split('-').reverse().join('/')} · {i.pointName}
           </h3>
           <p>
@@ -101,6 +101,7 @@ export function ReservationInboxPanel({
               </p>
               <button
                 className="button primary"
+                aria-describedby={`invitation-heading-${i.id}`}
                 disabled={busy}
                 onClick={() =>
                   void act(`reservation-invitations/${i.id}/accept`)
@@ -110,6 +111,7 @@ export function ReservationInboxPanel({
               </button>
               <button
                 className="button outline"
+                aria-describedby={`invitation-heading-${i.id}`}
                 disabled={busy}
                 onClick={() =>
                   void act(`reservation-invitations/${i.id}/decline`)
@@ -125,7 +127,7 @@ export function ReservationInboxPanel({
       {data?.notices.length === 0 && <p>Nenhum aviso.</p>}
       {data?.notices.map((n) => (
         <article className="panel" key={n.id}>
-          <p>{n.message}</p>
+          <p id={`notice-message-${n.id}`}>{n.message}</p>
           <p>
             {n.mailState === 'captured'
               ? 'E-mail em captura de teste; sem entrega externa.'
@@ -140,6 +142,7 @@ export function ReservationInboxPanel({
           {!n.readAt && (
             <button
               className="button outline"
+              aria-describedby={`notice-message-${n.id}`}
               disabled={busy}
               onClick={() => void act(`schedule-notices/${n.id}/read`)}
             >
