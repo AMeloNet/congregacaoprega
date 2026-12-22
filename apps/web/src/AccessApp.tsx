@@ -1,7 +1,13 @@
 import { PrivacyPanel } from './PrivacyPanel.js';
 import { RegistrationPanel, ApproveCodePanel } from './RegistrationPanel.js';
-import { type FormEvent, useEffect, useState, useRef } from 'react';
-import { App } from './App.js';
+import {
+  type FormEvent,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useRef,
+} from 'react';
+import { App, readAppearance, systemPrefersDark } from './App.js';
 
 type Membership = {
   congregationId: string;
@@ -67,6 +73,32 @@ export function AccessApp({
   const [invitationDeliveries, setInvitationDeliveries] = useState<
     InvitationDelivery[]
   >([]);
+
+  const hasWorkspace = !!(
+    session?.authenticated &&
+    session.emailVerified &&
+    (session.isMaster || session.memberships?.length)
+  );
+  useLayoutEffect(() => {
+    if (hasWorkspace) return;
+    const appearance = readAppearance();
+    const media = window.matchMedia?.('(prefers-color-scheme: dark)');
+    const apply = () => {
+      const theme =
+        appearance.themeMode === 'system'
+          ? systemPrefersDark()
+            ? 'dark'
+            : 'light'
+          : appearance.themeMode;
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.accent = appearance.accent;
+      document.documentElement.style.colorScheme = theme;
+    };
+    apply();
+    if (appearance.themeMode === 'system')
+      media?.addEventListener?.('change', apply);
+    return () => media?.removeEventListener?.('change', apply);
+  }, [hasWorkspace]);
 
   useEffect(() => {
     let mounted = true;
