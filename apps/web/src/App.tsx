@@ -417,6 +417,7 @@ export function App({
               <button
                 type="button"
                 className="appearance-trigger"
+                aria-label="Aparência"
                 aria-expanded={appearanceOpen}
                 aria-controls="appearance-panel"
                 onClick={() => setAppearanceOpen((open) => !open)}
