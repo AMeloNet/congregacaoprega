@@ -68,6 +68,9 @@ test('groups authorized functions in a keyboard accessible drawer and resets the
   await expect(
     page.getByRole('button', { name: 'Mais, menu', exact: true }),
   ).toBeHidden();
+  const account = page.getByRole('button', { name: 'Abrir minha conta' });
+  await account.focus();
+  await expect(account).toHaveCSS('outline-color', 'rgb(255, 255, 255)');
 
   await page.setViewportSize({ width: 390, height: 844 });
   const bottomNav = page.getByRole('navigation', {

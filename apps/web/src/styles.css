@@ -97,6 +97,7 @@ body {
   width: min(100%, 32rem);
   display: grid;
   gap: 1rem;
+  overflow-wrap: anywhere;
 }
 
 .identity-bar {
@@ -2309,13 +2310,55 @@ details > summary {
   }
 
   .authenticated-shell
-    :is(.hero-panel, .detail-banner, .admin-overview, .report-top)
+    :is(.hero-panel, .detail-banner, .admin-overview)
     .eyebrow {
     color: var(--sidebar-text);
   }
 
+  .authenticated-shell .schedule-report .report-top .eyebrow {
+    color: var(--text-muted);
+  }
+
+  .report-table-wrap:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 3px;
+  }
+
+  .access-card :is(form, fieldset) {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .access-card fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .access-card
+    :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 1rem;
+  }
+
   .authenticated-shell .button.outline:hover:not(:disabled) {
     background: var(--surface-muted);
+  }
+
+  .identity-bar :focus-visible,
+  .authenticated-shell .topbar-right > .account-trigger:focus-visible,
+  .authenticated-shell .appearance-trigger:focus-visible {
+    outline-color: #fff;
   }
 }
 
