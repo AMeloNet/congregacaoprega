@@ -51,7 +51,7 @@ const accentOptions: { id: Accent; label: string }[] = [
   { id: 'green', label: 'Verde' },
 ];
 
-function readAppearance(): Appearance {
+export function readAppearance(): Appearance {
   try {
     const saved = window.localStorage.getItem(appearanceStorageKey);
     if (!saved) return defaultAppearance;
@@ -68,7 +68,7 @@ function readAppearance(): Appearance {
   }
 }
 
-function systemPrefersDark(): boolean {
+export function systemPrefersDark(): boolean {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 

@@ -4,15 +4,25 @@ test('registration without membership remains usable on a narrow screen', async 
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      'congregacaoprega.ui-002.appearance',
+      JSON.stringify({ themeMode: 'system', accent: 'blue' }),
+    ),
+  );
+  let authenticated = false;
   await page.route('**/api/session', (route) =>
     route.fulfill({
-      json: {
-        authenticated: true,
-        email: `${'a'.repeat(120)}@example.test`,
-        emailVerified: true,
-        csrfToken: 'test-csrf',
-        memberships: [],
-      },
+      json: !authenticated
+        ? { authenticated: false }
+        : {
+            authenticated: true,
+            email: `${'a'.repeat(120)}@example.test`,
+            emailVerified: true,
+            csrfToken: 'test-csrf',
+            memberships: [],
+          },
     }),
   );
   await page.route('**/api/registration', async (route) => {
@@ -27,6 +37,16 @@ test('registration without membership remains usable on a narrow screen', async 
     });
   });
   await page.goto('/');
+  await expect(
+    page.getByRole('heading', { name: 'Acesse sua congregação' }),
+  ).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await expect(page.locator('html')).toHaveAttribute('data-accent', 'blue');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  authenticated = true;
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   const input = page.getByLabel('Nome completo');
   await expect(input).toBeVisible();
   expect((await input.boundingBox())!.height).toBeGreaterThanOrEqual(44);
