@@ -86,17 +86,8 @@ test('UI-004 uses category cards and focused registers while keeping congregatio
     .scrollIntoViewIfNeeded();
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
   const header = page.locator('header.topbar');
-  const triggerBox = await header
-    .getByRole('button', { name: 'Menu', exact: true })
-    .boundingBox();
   const congregationBox = await header.locator('.breadcrumbs').boundingBox();
-  expect(
-    Math.abs(
-      triggerBox!.y +
-        triggerBox!.height / 2 -
-        (congregationBox!.y + congregationBox!.height / 2),
-    ),
-  ).toBeLessThan(5);
+  expect(congregationBox).not.toBeNull();
   const box = await header.boundingBox();
   expect(box?.y).toBe(0);
   await expect(
@@ -105,9 +96,9 @@ test('UI-004 uses category cards and focused registers while keeping congregatio
       .filter({ hasText: 'Congregação de Exemplo' }),
   ).toBeVisible();
   await expect(
-    header.getByRole('button', { name: 'Menu', exact: true }),
+    header.getByRole('button', { name: 'Mais, menu', exact: true }),
   ).toBeInViewport();
-  await header.getByRole('button', { name: 'Menu', exact: true }).click();
+  await header.getByRole('button', { name: 'Mais, menu', exact: true }).click();
   await expect(
     page.getByRole('dialog', { name: 'Menu principal' }),
   ).toBeVisible();
@@ -137,7 +128,7 @@ test('UI-004 uses category cards and focused registers while keeping congregatio
     path: testInfo.outputPath('cadastro.png'),
     fullPage: true,
   });
-  await header.getByRole('button', { name: 'Menu', exact: true }).click();
+  await header.getByRole('button', { name: 'Mais, menu', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'Menu principal' });
   const programming = drawer.locator('details').filter({
     has: page.locator('summary').filter({ hasText: 'Programação' }),

@@ -247,17 +247,41 @@ export function GroupedMenu({
   }, [open]);
   return (
     <>
-      <button
-        ref={trigger}
-        className="menu-trigger"
-        type="button"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls="main-menu"
-        onClick={() => setOpen(true)}
-      >
-        <span aria-hidden="true">☰</span> Menu
-      </button>
+      <nav className="mobile-navigation" aria-label="Navegação inferior">
+        {groups
+          .flatMap((group) => group.entries)
+          .filter((entry) =>
+            ['inicio', 'programacao', 'convites'].includes(entry.screen),
+          )
+          .map((entry) => (
+            <a
+              key={entry.screen}
+              href={`#${entry.screen}`}
+              aria-current={screen === entry.screen ? 'page' : undefined}
+              onClick={(event) => {
+                event.preventDefault();
+                onNavigate(entry.screen);
+              }}
+            >
+              <MenuIcon icon={entry.icon} />
+              <span>
+                {entry.screen === 'convites' ? 'Convites' : entry.label}
+              </span>
+            </a>
+          ))}
+        <button
+          ref={trigger}
+          className="menu-trigger"
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls="main-menu"
+          aria-label="Mais, menu"
+          onClick={() => setOpen(true)}
+        >
+          <span aria-hidden="true">☰</span> Mais
+        </button>
+      </nav>
       <dialog
         ref={dialog}
         id="main-menu"

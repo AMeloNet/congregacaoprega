@@ -45,7 +45,14 @@ test('groups authorized functions in a keyboard accessible drawer and resets the
         : path.endsWith('/reservation-inbox')
           ? JSON.stringify({ invitations: [] })
           : path.endsWith('/schedule')
-            ? JSON.stringify({ reservations: [] })
+            ? JSON.stringify({
+                timezone: 'America/Sao_Paulo',
+                serverNow: '2026-10-17T12:00:00Z',
+                months: [{ month: '2026-10', state: 'open', canBook: true }],
+                equipment: [],
+                points: [],
+                reservations: [],
+              })
             : '[]',
     });
   });
@@ -59,11 +66,24 @@ test('groups authorized functions in a keyboard accessible drawer and resets the
     desktopMenu.getByRole('link', { name: 'Início', exact: true }),
   ).toHaveAttribute('aria-current', 'page');
   await expect(
-    page.getByRole('button', { name: 'Menu', exact: true }),
+    page.getByRole('button', { name: 'Mais, menu', exact: true }),
   ).toBeHidden();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const trigger = page.getByRole('button', { name: 'Menu', exact: true });
+  const bottomNav = page.getByRole('navigation', {
+    name: 'Navegação inferior',
+  });
+  await expect(bottomNav).toBeVisible();
+  await expect(bottomNav.getByRole('link', { name: 'Início' })).toHaveAttribute(
+    'aria-current',
+    'page',
+  );
+  await bottomNav.getByRole('link', { name: 'Programação' }).click();
+  await expect(
+    bottomNav.getByRole('link', { name: 'Programação' }),
+  ).toHaveAttribute('aria-current', 'page');
+  await bottomNav.getByRole('link', { name: 'Início' }).click();
+  const trigger = page.getByRole('button', { name: 'Mais, menu', exact: true });
   await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   await trigger.focus();
   await page.keyboard.press('Enter');

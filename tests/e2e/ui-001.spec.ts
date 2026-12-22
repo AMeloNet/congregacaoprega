@@ -109,15 +109,27 @@ test('navigates the monthly schedule with a stable route and no horizontal overf
     page.getByRole('link', { name: 'Pular para o conteúdo' }),
   ).toBeFocused();
   await page.keyboard.press('Tab');
+  for (const name of ['Início', 'Programação', 'Convites']) {
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Navegação inferior' })
+        .getByRole('link', { name, exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press('Tab');
+  }
   await expect(
-    page.getByRole('button', { name: 'Menu', exact: true }),
+    page.getByRole('button', { name: 'Mais, menu', exact: true }),
   ).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Fechar menu' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('link', { name: 'Programação' })).toBeFocused();
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Menu principal' })
+      .getByRole('link', { name: 'Programação' }),
+  ).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(
     page.getByRole('heading', { name: 'Programação' }),
@@ -142,8 +154,11 @@ test('navigates the monthly schedule with a stable route and no horizontal overf
   await expect(
     page.getByRole('heading', { name: 'Programação' }),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
-  await page.getByRole('link', { name: 'Início', exact: true }).click();
+  await page.getByRole('button', { name: 'Mais, menu', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Menu principal' })
+    .getByRole('link', { name: 'Início', exact: true })
+    .click();
   await page.goBack();
   await expect(
     page.getByRole('heading', { name: 'Programação' }),
@@ -328,7 +343,7 @@ test('accepts a real invitation flow and consults the confirmed roster without h
       'Convite aceito. Convites conflitantes foram recusados automaticamente.',
     ),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('button', { name: 'Mais, menu', exact: true }).click();
   await page.getByRole('link', { name: 'Detalhe da reserva' }).click();
   await page
     .getByLabel('Designação', { exact: true })
