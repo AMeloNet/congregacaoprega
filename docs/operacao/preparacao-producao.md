@@ -17,12 +17,13 @@ O Web Service funcional de homologação estava `live` no commit
 foi aprovada. Registrar e verificar novamente o SHA e seus checks antes de
 qualquer publicação futura, pois a `main` pode mudar.
 
-## Decisões e recursos pendentes
+## Escolhas confirmadas e recursos pendentes
 
-- Definir se o destino inicial é operação com pessoas reais ou ambiente de
-  testes, a URL canônica e o plano de serviço compatível com a disponibilidade
-  desejada. Confirmar preço e eventuais limites no Render antes da contratação.
-- Provisionar ou identificar PostgreSQL de produção separado de homologação;
+- Objetivo inicial confirmado: operação real para uma congregação. Definir a
+  URL canônica e o plano de serviço compatível com a disponibilidade desejada.
+  Confirmar preço e eventuais limites no Render antes da contratação.
+- Provedor de banco confirmado: novo PostgreSQL Neon separado de homologação.
+  Preparar o provisionamento do banco de produção;
   confirmar versão, recuperação, backup, restauração e credenciais distintas
   para aplicação e migrations. Nunca copiar dados ou credenciais da homologação.
 - Definir tenant e cliente Auth0 de produção, URLs de callback/logout, domínio e
